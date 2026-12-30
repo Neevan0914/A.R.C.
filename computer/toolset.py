@@ -76,7 +76,7 @@ def build_tools(
     monitor = SystemMonitor()
 
     def system_info() -> str:
-        s = monitor.read()
+        s = monitor.read(cpu_seconds=0.5)
         battery = "No battery detected."
         if s.battery_percent is not None:
             power = "plugged in" if s.plugged_in else "on battery"

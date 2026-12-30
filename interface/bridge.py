@@ -39,6 +39,8 @@ class AssistantBridge(QObject):
         self._runner = AsyncRunner()
         self._assistant = Assistant(settings, ToolBox(tools))
         self._task: asyncio.Task | None = None
+        # Starting, stopping and clearing happen strictly one after another.
+        self._lock = asyncio.Lock()
         self._next_id = 0
         self._question: ConfirmRequest | None = None
         self._answer: asyncio.Future[bool] | None = None
@@ -52,7 +54,7 @@ class AssistantBridge(QObject):
         return self._next_id
 
     def stop(self) -> None:
-        self._runner.submit(self._cancel_reply())
+        self._runner.submit(self._stop())
 
     def answer_confirmation(self, request: ConfirmRequest, confirmed: bool) -> None:
         self._runner.submit(self._answer_confirmation(request, confirmed))
@@ -82,8 +84,13 @@ class AssistantBridge(QObject):
             self.connection_failed.emit("Something went wrong while contacting Ollama.")
 
     async def _start(self, request_id: int, text: str, model: str) -> None:
-        await self._cancel_reply()
-        self._task = asyncio.create_task(self._reply(request_id, text, model))
+        async with self._lock:
+            await self._cancel_reply()
+            self._task = asyncio.create_task(self._reply(request_id, text, model))
+
+    async def _stop(self) -> None:
+        async with self._lock:
+            await self._cancel_reply()
 
     async def _reply(self, request_id: int, text: str, model: str) -> None:
         final = None
@@ -123,20 +130,23 @@ class AssistantBridge(QObject):
             self._answer.set_result(confirmed)
 
     async def _cancel_reply(self) -> None:
+        """Stop the reply and wait until it has ended. Call with the lock held."""
         task, self._task = self._task, None
         if task and not task.done():
             task.cancel()
             await asyncio.wait([task])
 
     async def _clear(self) -> None:
-        await self._cancel_reply()
-        self._assistant.conversation.clear()
+        async with self._lock:
+            await self._cancel_reply()
+            self._assistant.conversation.clear()
 
     async def _apply(self, settings: Settings) -> None:
-        await self._cancel_reply()
-        self._assistant.settings = settings
+        async with self._lock:
+            await self._cancel_reply()
+            self._assistant.settings = settings
         await self._refresh_models()
 
     async def _close(self) -> None:
-        await self._cancel_reply()
+        await self._stop()
         await self._assistant.close()

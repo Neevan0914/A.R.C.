@@ -22,11 +22,16 @@ class SystemMonitor:
         # The first call only sets the baseline for the next one.
         psutil.cpu_percent(interval=None)
 
-    def read(self) -> SystemSnapshot:
+    def read(self, cpu_seconds: float | None = None) -> SystemSnapshot:
+        """Read everything now.
+
+        CPU use covers the time since this thread's last call. A caller without
+        one should pass `cpu_seconds`, which measures (and blocks) for that long.
+        """
         memory = psutil.virtual_memory()
         battery = self._battery()
         return SystemSnapshot(
-            cpu_percent=psutil.cpu_percent(interval=None),
+            cpu_percent=psutil.cpu_percent(interval=cpu_seconds),
             ram_used_gb=(memory.total - memory.available) / 1024**3,
             ram_total_gb=memory.total / 1024**3,
             ram_percent=memory.percent,

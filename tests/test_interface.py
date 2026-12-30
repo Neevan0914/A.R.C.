@@ -1,3 +1,4 @@
+import asyncio
 import time
 
 import pytest
@@ -216,3 +217,28 @@ def test_stop_while_waiting_for_confirmation(app, window, ollama, desktop):
     window.conversation.send_button.click()
     wait_for(app, lambda: window.ring.state is AIState.READY)
     assert desktop.log == [] and not window.confirm_card.isVisible()
+
+
+def test_new_message_waits_for_a_slow_stop(app, window, ollama, monkeypatch):
+    """The old reply may take a moment to end, as it does on Windows."""
+    assistant = window.bridge._assistant
+    original = assistant.ask
+
+    async def slow_to_stop(*args):
+        stream = original(*args)
+        try:
+            async for chunk in stream:
+                yield chunk
+        finally:
+            await asyncio.sleep(0.3)
+            await stream.aclose()
+
+    monkeypatch.setattr(assistant, "ask", slow_to_stop)
+    ollama.reply, ollama.delay = ["word "] * 200, 0.02
+    send(window, "secret")
+    wait_for(app, lambda: len(window.conversation.messages()) == 2)
+    window.new_button.click()
+    ollama.reply, ollama.delay = ["fresh"], 0
+    send(window, "hello")
+    wait_for(app, lambda: window.ring.state is AIState.READY)
+    assert [m["content"] for m in ollama.requests[-1]["messages"][1:]] == ["hello"]

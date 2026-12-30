@@ -42,26 +42,18 @@ You need [Python 3.11 or newer](https://www.python.org/downloads/) and [Ollama](
    ollama pull qwen3.5:4b
    ```
 
-2. Get the code and install what it needs. Paste this into PowerShell:
+2. Get the code. Paste this into PowerShell:
 
    ```powershell
    cd $HOME
    curl.exe -fL -o arc.zip https://github.com/Neevan0914/A.R.C./archive/refs/heads/main.zip
    Expand-Archive arc.zip -DestinationPath .
    Rename-Item "A.R.C.-main" ARC
-   cd $HOME\ARC
-   py -m venv .venv
-   .venv\Scripts\python -m pip install -r requirements.txt
    ```
 
    Use `curl.exe` and not `Invoke-WebRequest`, which drops the dot at the end of the repository name.
 
-3. Start A.R.C.
-
-   ```powershell
-   cd $HOME\ARC
-   .venv\Scripts\python main.py
-   ```
+3. Open the `ARC` folder in your user folder and double-click **Start ARC**. The first start installs what A.R.C. needs, which can take a few minutes.
 
 The first reply is slower because Ollama has to load the model.
 
@@ -69,6 +61,7 @@ The first reply is slower because Ollama has to load the model.
 
 | What you see | What to do |
 |---|---|
+| `No module named 'PySide6'` | Start A.R.C. with **Start ARC**, not with `py main.py`. |
 | "Can't reach Ollama" | Start the Ollama app. A.R.C. reconnects by itself within 10 seconds. |
 | "The model … is not installed" | Pick an installed model in Settings, or run the `ollama pull` command shown. |
 | Replies are slow, or Ollama runs out of memory | Lower "Conversation memory" in Settings, and turn off "Think before answering". |
@@ -87,9 +80,11 @@ Settings and the log file are in `%APPDATA%\ARC`. The log never contains your co
 | `utils/` | Background tasks and logging |
 | `tests/` | Automated tests, using a stand-in Ollama server |
 
-Run the tests with:
+To start A.R.C. from PowerShell and see its messages, or to run the tests:
 
 ```powershell
+cd $HOME\ARC
+.venv\Scripts\python main.py
 .venv\Scripts\python -m pip install -r requirements-dev.txt
 .venv\Scripts\python -m pytest
 ```

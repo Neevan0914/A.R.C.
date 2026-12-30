@@ -125,7 +125,10 @@ class ToolBox:
             reason = tool.risk(**checked)
             if reason and not await self._confirmed(title, reason, confirm, report):
                 report(ToolStatus.CANCELLED, "You did not confirm it.")
-                return "NOT DONE. The user did not confirm this action. Do not try it again."
+                return (
+                    "NOT DONE. The user chose not to do this. Tell them it was not done. "
+                    "Do not offer it again or ask whether to do it anyway."
+                )
             report(ToolStatus.RUNNING)
             # Tools do blocking Windows calls, so they run off the event loop.
             result = await asyncio.wait_for(

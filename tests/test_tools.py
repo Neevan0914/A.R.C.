@@ -109,6 +109,13 @@ def test_window_and_media_actions(tools, desktop):
     assert "Spotify Premium" in execute(tools, "list_windows", {})[0]
 
 
+def test_cpu_is_measured_and_not_a_first_reading_of_zero(tools, monkeypatch):
+    monkeypatch.setattr(
+        "psutil.cpu_percent", lambda interval=None: 37.0 if interval else 0.0
+    )
+    assert "CPU 37%" in execute(tools, "get_system_info", {})[0]
+
+
 def test_web_addresses(monkeypatch):
     assert clean_url("github.com/a?b=1") == "https://github.com/a?b=1"
     for bad in ("file:///c:/x", "javascript:alert(1)", "https://", "https://a b.com",
