@@ -1,0 +1,100 @@
+"""User settings, stored as JSON in the user's application-data folder."""
+
+from __future__ import annotations
+
+import json
+import logging
+import os
+import sys
+from dataclasses import asdict, dataclass
+from pathlib import Path
+from urllib.parse import urlsplit
+
+log = logging.getLogger(__name__)
+
+DEFAULT_MODEL = "qwen3.5:4b"
+DEFAULT_HOST = "http://127.0.0.1:11434"
+CONTEXT_SIZES = (4096, 8192, 16384, 32768)
+
+
+def app_data_dir() -> Path:
+    """Folder for settings and logs. ARC_DATA_DIR overrides it."""
+    override = os.environ.get("ARC_DATA_DIR")
+    if override:
+        return Path(override)
+    if sys.platform == "win32":
+        base = os.environ.get("APPDATA") or Path.home() / "AppData" / "Roaming"
+    else:
+        base = os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config"
+    return Path(base) / "ARC"
+
+
+def normalize_host(value: str) -> str:
+    """Return a clean http(s) base URL, or raise ValueError."""
+    text = value.strip()
+    if not text:
+        raise ValueError("Enter the Ollama address.")
+    if "://" not in text:
+        text = "http://" + text
+    parts = urlsplit(text)
+    try:
+        port = parts.port
+    except ValueError:
+        raise ValueError("The port in the Ollama address is not valid.") from None
+    if parts.scheme not in ("http", "https") or not parts.hostname:
+        raise ValueError("The Ollama address must look like http://127.0.0.1:11434.")
+    if parts.path.strip("/") or parts.query or parts.fragment or parts.username:
+        raise ValueError("The Ollama address should only have a host and a port.")
+    host = f"[{parts.hostname}]" if ":" in parts.hostname else parts.hostname
+    return f"{parts.scheme}://{host}:{port or 11434}"
+
+
+@dataclass
+class Settings:
+    model: str = DEFAULT_MODEL
+    host: str = DEFAULT_HOST
+    user_name: str = ""
+    context_size: int = 8192
+    thinking: bool = False
+
+    @classmethod
+    def from_dict(cls, data: object) -> "Settings":
+        """Build settings from untrusted JSON, using defaults for bad values."""
+        settings = cls()
+        if not isinstance(data, dict):
+            return settings
+        if isinstance(data.get("model"), str) and data["model"].strip():
+            settings.model = data["model"].strip()
+        if isinstance(data.get("host"), str):
+            try:
+                settings.host = normalize_host(data["host"])
+            except ValueError:
+                log.warning("Ignoring an invalid Ollama address in the settings file")
+        if isinstance(data.get("user_name"), str):
+            settings.user_name = data["user_name"].strip()[:60]
+        if data.get("context_size") in CONTEXT_SIZES:
+            settings.context_size = data["context_size"]
+        if isinstance(data.get("thinking"), bool):
+            settings.thinking = data["thinking"]
+        return settings
+
+
+class SettingsStore:
+    def __init__(self, path: Path | None = None) -> None:
+        self.path = path or app_data_dir() / "settings.json"
+
+    def load(self) -> Settings:
+        try:
+            return Settings.from_dict(json.loads(self.path.read_text("utf-8")))
+        except FileNotFoundError:
+            return Settings()
+        except (OSError, ValueError) as exc:
+            log.warning("Could not read settings, using defaults: %s", exc)
+            return Settings()
+
+    def save(self, settings: Settings) -> None:
+        """Write atomically so a crash cannot leave a half-written file."""
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        temp = self.path.with_suffix(".tmp")
+        temp.write_text(json.dumps(asdict(settings), indent=2), "utf-8")
+        os.replace(temp, self.path)

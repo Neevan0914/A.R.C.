@@ -1,0 +1,162 @@
+"""Slide-out settings panel."""
+
+from __future__ import annotations
+
+from PySide6.QtCore import QEasingCurve, QPropertyAnimation, Qt, Signal
+from PySide6.QtWidgets import (
+    QCheckBox,
+    QComboBox,
+    QFrame,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QPushButton,
+    QVBoxLayout,
+    QWidget,
+)
+
+from config.settings import CONTEXT_SIZES, Settings, normalize_host
+
+PANEL_WIDTH = 320
+
+
+class SettingsPanel(QFrame):
+    saved = Signal(object)  # Settings
+
+    def __init__(self) -> None:
+        super().__init__(objectName="settingsPanel")
+        self._open = False
+        self._installed: list[str] = []
+        self.setMaximumWidth(0)
+
+        self.model = QComboBox()
+        self.host = QLineEdit()
+        self.user_name = QLineEdit(maxLength=60)
+        self.user_name.setPlaceholderText("Optional")
+        self.context = QComboBox()
+        for size in CONTEXT_SIZES:
+            self.context.addItem(f"{size:,} tokens", size)
+        self.thinking = QCheckBox("Think before answering")
+        self.error = QLabel("", objectName="errorText")
+        self.error.setWordWrap(True)
+        self.error.hide()
+
+        # The content keeps its width while the panel slides, so it never reflows.
+        content = QWidget()
+        content.setFixedWidth(PANEL_WIDTH - 1)
+        form = QVBoxLayout(content)
+        form.setContentsMargins(22, 20, 22, 20)
+        form.setSpacing(6)
+        form.addWidget(QLabel("Settings", objectName="panelTitle"))
+        self._field(form, "AI model", self.model)
+        self._field(form, "Your name", self.user_name)
+        self._field(
+            form, "Conversation memory", self.context,
+            "Larger sizes remember more but use more graphics memory.",
+        )
+        form.addSpacing(16)
+        form.addWidget(self.thinking)
+        form.addWidget(self._hint("Better on hard questions, but slower."))
+        self._field(form, "Ollama address", self.host)
+        form.addSpacing(10)
+        form.addWidget(self.error)
+        form.addStretch()
+
+        self.save_button = QPushButton("Save", objectName="primary")
+        self.cancel_button = QPushButton("Cancel")
+        self.save_button.clicked.connect(self._save)
+        self.cancel_button.clicked.connect(self.close_panel)
+        buttons = QHBoxLayout()
+        buttons.addWidget(self.cancel_button)
+        buttons.addWidget(self.save_button)
+        form.addLayout(buttons)
+
+        outer = QHBoxLayout(self)
+        outer.setContentsMargins(1, 0, 0, 0)
+        outer.addWidget(content, alignment=Qt.AlignmentFlag.AlignLeft)
+
+        self._slide = QPropertyAnimation(self, b"maximumWidth", self)
+        self._slide.setDuration(200)
+        self._slide.setEasingCurve(QEasingCurve.Type.OutCubic)
+        self._slide.finished.connect(self._after_slide)
+        self.hide()
+
+    @property
+    def is_open(self) -> bool:
+        return self._open
+
+    def set_installed_models(self, names: list[str]) -> None:
+        self._installed = names
+        if self._open:
+            self._fill_models(self.model.currentData())
+
+    def open_panel(self, settings: Settings) -> None:
+        self._fill_models(settings.model)
+        self.host.setText(settings.host)
+        self.user_name.setText(settings.user_name)
+        self.context.setCurrentIndex(self.context.findData(settings.context_size))
+        self.thinking.setChecked(settings.thinking)
+        self.error.hide()
+        self._open = True
+        self.show()
+        self._animate_to(PANEL_WIDTH)
+        self.model.setFocus()
+
+    def close_panel(self) -> None:
+        self._open = False
+        self._animate_to(0)
+
+    def _animate_to(self, width: int) -> None:
+        self._slide.stop()
+        self._slide.setStartValue(self.maximumWidth())
+        self._slide.setEndValue(width)
+        self._slide.start()
+
+    def _after_slide(self) -> None:
+        if not self._open:
+            self.hide()  # Also takes the hidden fields out of the Tab order.
+
+    def _fill_models(self, selected: str) -> None:
+        self.model.clear()
+        for name in self._installed:
+            self.model.addItem(name, name)
+        if selected not in self._installed:
+            self.model.insertItem(0, f"{selected} (not installed)", selected)
+        self.model.setCurrentIndex(self.model.findData(selected))
+
+    def _save(self) -> None:
+        try:
+            host = normalize_host(self.host.text())
+        except ValueError as exc:
+            self.show_error(str(exc))
+            self.host.setFocus()
+            return
+        self.saved.emit(
+            Settings(
+                model=self.model.currentData(),
+                host=host,
+                user_name=self.user_name.text().strip(),
+                context_size=self.context.currentData(),
+                thinking=self.thinking.isChecked(),
+            )
+        )
+
+    def show_error(self, text: str) -> None:
+        self.error.setText(text)
+        self.error.show()
+
+    def _field(self, form: QVBoxLayout, name: str, widget: QWidget, hint: str = "") -> None:
+        label = QLabel(name)
+        label.setBuddy(widget)
+        widget.setAccessibleName(name)
+        form.addSpacing(12)
+        form.addWidget(label)
+        form.addWidget(widget)
+        if hint:
+            form.addWidget(self._hint(hint))
+
+    @staticmethod
+    def _hint(text: str) -> QLabel:
+        label = QLabel(text, objectName="muted")
+        label.setWordWrap(True)
+        return label
