@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import AsyncIterator
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import httpx
 
@@ -25,6 +25,7 @@ class ModelNotFound(OllamaError):
 class ChatChunk:
     content: str = ""
     thinking: str = ""
+    tool_calls: list[dict] = field(default_factory=list)
     done: bool = False
     done_reason: str = ""
     tokens: int = 0
@@ -62,7 +63,13 @@ class OllamaClient:
             raise OllamaError(f"The server at {self.host} is not Ollama.") from exc
 
     async def chat(
-        self, model: str, messages: list[dict], *, think: bool, options: dict
+        self,
+        model: str,
+        messages: list[dict],
+        *,
+        think: bool,
+        options: dict,
+        tools: list[dict] | None = None,
     ) -> AsyncIterator[ChatChunk]:
         """Stream a reply. Closing the iterator makes Ollama stop generating."""
         body = {
@@ -73,6 +80,8 @@ class OllamaClient:
             "options": options,
             "keep_alive": "10m",
         }
+        if tools:
+            body["tools"] = tools
         try:
             async with self._http.stream("POST", "/api/chat", json=body) as response:
                 if response.status_code != 200:
@@ -105,6 +114,7 @@ class OllamaClient:
             return ChatChunk(
                 content=message.get("content") or "",
                 thinking=message.get("thinking") or "",
+                tool_calls=message.get("tool_calls") or [],
                 done=bool(data.get("done")),
                 done_reason=data.get("done_reason") or "",
                 tokens=data.get("eval_count") or 0,

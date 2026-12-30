@@ -17,6 +17,8 @@ class AIState(Enum):
     READY = "Ready"
     WAITING = "Processing"
     THINKING = "Thinking it through"
+    ACTING = "Working on your computer"
+    CONFIRMING = "Waiting for your confirmation"
     RESPONDING = "Responding"
 
 
@@ -27,6 +29,8 @@ _LOOK = {
     AIState.READY: (14, theme.CYAN),
     AIState.WAITING: (190, theme.BLUE),
     AIState.THINKING: (120, theme.BLUE),
+    AIState.ACTING: (150, theme.CYAN),
+    AIState.CONFIRMING: (0, theme.AMBER),
     AIState.RESPONDING: (70, theme.CYAN),
 }
 

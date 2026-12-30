@@ -9,19 +9,24 @@ from core.conversation import Conversation
 from core.ollama_client import ModelNotFound, OllamaClient, OllamaError, OllamaUnavailable
 
 
-async def collect(assistant, text):
+async def refuse(_):
+    raise AssertionError("nothing here should need confirmation")
+
+
+async def collect(assistant, text, confirm=refuse, notify=lambda _: None):
     try:
-        return "".join([c.content async for c in assistant.ask(text, "qwen3.5:4b")])
+        stream = assistant.ask(text, "qwen3.5:4b", confirm, notify)
+        return "".join([c.content async for c in stream])
     finally:
         await assistant.close()
 
 
-def ask(assistant, text):
-    return asyncio.run(collect(assistant, text))
+def ask(assistant, text, *callbacks):
+    return asyncio.run(collect(assistant, text, *callbacks))
 
 
 def roles(assistant):
-    return [m["role"] for m in assistant.conversation._messages]
+    return [m["role"] for turn in assistant.conversation._turns for m in turn]
 
 
 def test_reply_and_follow_up_share_context(ollama):
@@ -79,23 +84,22 @@ def test_list_models(ollama):
     assert asyncio.run(run()) == ["qwen3.5:4b"]
 
 
-def test_old_messages_are_dropped_to_fit():
+def test_old_turns_are_dropped_to_fit():
     conversation = Conversation()
     for index in range(20):
-        conversation.add("user", f"q{index} " + "x" * 300)
-        conversation.add("assistant", f"a{index} " + "x" * 300)
-    conversation.add("user", "latest")
-    prompt = conversation.build_prompt("system", 1000)
-    assert prompt[0]["role"] == "system"
-    assert prompt[1]["role"] == "user"
+        conversation.add_turn([
+            {"role": "user", "content": f"q{index} " + "x" * 300},
+            {"role": "assistant", "content": f"a{index} " + "x" * 300},
+        ])
+    prompt = conversation.build_prompt("system", [{"role": "user", "content": "latest"}], 1000)
+    assert [m["role"] for m in prompt[:2]] == ["system", "user"]
     assert prompt[-1]["content"] == "latest"
     assert 3 < len(prompt) < 15
 
 
-def test_newest_message_is_kept_even_if_huge():
-    conversation = Conversation()
-    conversation.add("user", "x" * 100_000)
-    assert len(conversation.build_prompt("system", 1000)) == 2
+def test_current_question_is_kept_even_if_huge():
+    question = [{"role": "user", "content": "x" * 100_000}]
+    assert len(Conversation().build_prompt("system", question, 1000)) == 2
 
 
 @pytest.mark.parametrize(
@@ -113,7 +117,7 @@ def test_pick_model(wanted, installed, expected):
 
 
 def test_system_prompt_is_honest_about_abilities():
-    prompt = system_prompt(Settings(user_name="Sam"), datetime(2026, 1, 2, 9, 5))
+    prompt = system_prompt(Settings(user_name="Sam"), datetime(2026, 1, 2, 9, 5), False)
     assert "cannot open apps" in prompt
     assert "Sam" in prompt and "January 02, 2026, 09:05" in prompt
 

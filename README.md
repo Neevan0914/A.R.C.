@@ -9,16 +9,28 @@
 - Typed conversations with a local AI model, streamed as they are written. A.R.C. remembers the conversation until you start a new chat or close the app.
 - A Stop button that makes the model stop generating straight away.
 - Live CPU, memory and battery readings.
-- An animated ring that shows what the AI is really doing: ready, processing, thinking, responding or offline.
+- Computer control, by asking in your own words (see below).
+- A command history that lists every action, and whether it worked.
+- An animated ring that shows what the AI is really doing: for example processing, thinking, acting or responding.
 - Settings for the model, your name, conversation memory, thinking and the Ollama address.
+
+## What it can do on your computer
+
+| Ask for | Example |
+|---|---|
+| Opening an app from your Start menu | "Open Spotify" |
+| Opening a website or a web search | "Search the web for pasta recipes" |
+| Finding a file by name, then opening it | "Find my resume", then "open the first one" |
+| Managing windows | "Snap Chrome to the left" |
+| Controlling media and volume | "Pause the music" |
+| Checking CPU, memory and battery | "How's my battery?" |
+
+**Safety.** The AI can only pick from this fixed list. Text it writes is never run as code or as a command. Three things need three separate confirmations: closing a window, opening a file that could run a program, and opening a system tool such as PowerShell or the Registry Editor. A confirmation that isn't answered within a minute counts as a no. A.R.C. can't delete or change files.
 
 ## What comes next
 
-1. **Computer control:** opening apps and websites, file search, media and window control, with a command history. Sensitive actions will ask for confirmation three times.
-2. **Voice:** speech recognition, spoken replies you can interrupt, the "Arc" trigger and a voice visualizer.
-3. **Polish** and a full install guide.
-
-A.R.C. can't do these yet, and it will say so if you ask.
+1. **Voice:** speech recognition, spoken replies you can interrupt, the "Arc" trigger and a voice visualizer.
+2. **Polish** and a full install guide.
 
 ## Set up on Windows 11
 
@@ -30,20 +42,24 @@ You need [Python 3.11 or newer](https://www.python.org/downloads/) and [Ollama](
    ollama pull qwen3.5:4b
    ```
 
-2. Get the code and install what it needs.
+2. Get the code and install what it needs. Paste this into PowerShell:
 
    ```powershell
-   git clone https://github.com/Neevan0914/A.R.C. ARC
-   cd ARC
+   cd $HOME
+   curl.exe -fL -o arc.zip https://github.com/Neevan0914/A.R.C./archive/refs/heads/main.zip
+   Expand-Archive arc.zip -DestinationPath .
+   Rename-Item "A.R.C.-main" ARC
+   cd $HOME\ARC
    py -m venv .venv
    .venv\Scripts\python -m pip install -r requirements.txt
    ```
 
-   The clone goes into a folder named `ARC` because Windows folder names can't end with a dot.
+   Use `curl.exe` and not `Invoke-WebRequest`, which drops the dot at the end of the repository name.
 
 3. Start A.R.C.
 
    ```powershell
+   cd $HOME\ARC
    .venv\Scripts\python main.py
    ```
 
@@ -64,8 +80,8 @@ Settings and the log file are in `%APPDATA%\ARC`. The log never contains your co
 | Folder | Purpose |
 |---|---|
 | `main.py` | Starts the app |
-| `core/` | The AI brain: Ollama client, conversation memory, prompts |
-| `computer/` | System information (computer control comes next) |
+| `core/` | The AI brain: Ollama client, conversation memory, tool checks and confirmations |
+| `computer/` | The actions: apps, files, websites, windows, media, system information |
 | `interface/` | The PySide6 window |
 | `config/` | Settings |
 | `utils/` | Background tasks and logging |

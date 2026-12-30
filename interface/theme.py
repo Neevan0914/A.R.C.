@@ -35,6 +35,11 @@ QLabel {{ background: transparent; }}
 #banner {{ background: #2a2418; border: 1px solid #55441f; border-radius: 10px; }}
 #banner QLabel {{ color: {AMBER}; font-size: 13px; }}
 
+#confirmCard {{ background: #2a2418; border: 1px solid #7a6128; border-radius: 12px; }}
+#confirmTitle {{ font-size: 15px; font-weight: 600; }}
+#historyTitle {{ font-size: 13px; }}
+#historyDetail {{ color: {MUTED}; font-size: 12px; }}
+
 #userMessage {{ background: #15304f; border: 1px solid #21456f; border-radius: 12px; }}
 #errorMessage {{ background: #2b1a22; border: 1px solid #57303b; border-radius: 12px; }}
 #assistantMessage {{ background: transparent; border: none; }}

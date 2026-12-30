@@ -25,10 +25,10 @@ def wait_for(app, condition, timeout=8.0):
 
 
 @pytest.fixture
-def window(app, ollama, tmp_path, capfd):
+def window(app, ollama, tools, tmp_path, capfd):
     store = SettingsStore(tmp_path / "settings.json")
     store.save(Settings(host=ollama.host))
-    window = MainWindow(store)
+    window = MainWindow(store, tools)
     window.show()
     wait_for(app, lambda: window.ring.state is AIState.READY)
     yield window
@@ -164,3 +164,55 @@ def test_system_panel(app, window):
     assert window.system.battery.detail.text() == "On battery"
     window.system.show_snapshot(SystemSnapshot(12, 8, 16, 50, None, None))
     assert window.system.battery.detail.text() == "No battery detected"
+
+
+def confirm(app, window, step):
+    card = window.confirm_card
+    wait_for(app, lambda: card.isVisible() and card.step.text() == f"Confirmation {step} of 3")
+    assert not card.confirm_button.isEnabled(), "a double-click must not skip a step"
+    wait_for(app, card.confirm_button.isEnabled)
+    card.confirm_button.click()
+
+
+def test_safe_action_runs_and_is_recorded(app, window, ollama, started):
+    ollama.tool_rounds, ollama.reply = [[("open_app", {"name": "spotify"})]], ["Opened it."]
+    send(window, "open spotify")
+    wait_for(app, lambda: window.ring.state is AIState.READY)
+    assert started == ["Spotify"]
+    assert shown(window)[-1] == ("assistant", "Opened it.")
+    (entry,) = window.history.entries.values()
+    assert (entry.title.text(), entry.status.text()) == ("Open Spotify", "Done")
+
+
+def test_sensitive_action_needs_three_confirmations(app, window, ollama, desktop):
+    ollama.tool_rounds = [[("manage_window", {"title": "notepad", "action": "close"})]]
+    send(window, "close notepad")
+    for step in (1, 2, 3):
+        assert desktop.log == []
+        confirm(app, window, step)
+    wait_for(app, lambda: window.ring.state is AIState.READY)
+    assert desktop.log == [("close", "Untitled - Notepad")]
+    assert not window.confirm_card.isVisible()
+
+
+def test_cancel_at_the_last_confirmation(app, window, ollama, desktop):
+    ollama.tool_rounds = [[("manage_window", {"title": "notepad", "action": "close"})]]
+    send(window, "close notepad")
+    confirm(app, window, 1)
+    confirm(app, window, 2)
+    wait_for(app, lambda: window.confirm_card.step.text() == "Confirmation 3 of 3")
+    window.confirm_card.cancel_button.click()
+    wait_for(app, lambda: window.ring.state is AIState.READY)
+    assert desktop.log == []
+    (entry,) = window.history.entries.values()
+    assert entry.status.text() == "Cancelled"
+    assert "NOT DONE" in ollama.requests[-1]["messages"][-1]["content"]
+
+
+def test_stop_while_waiting_for_confirmation(app, window, ollama, desktop):
+    ollama.tool_rounds = [[("manage_window", {"title": "notepad", "action": "close"})]]
+    send(window, "close notepad")
+    wait_for(app, window.confirm_card.isVisible)
+    window.conversation.send_button.click()
+    wait_for(app, lambda: window.ring.state is AIState.READY)
+    assert desktop.log == [] and not window.confirm_card.isVisible()

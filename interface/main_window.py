@@ -19,8 +19,11 @@ from computer.system_info import SystemMonitor
 from config.settings import Settings, SettingsStore
 from core.assistant import pick_model
 from core.ollama_client import ChatChunk
+from core.tools import ConfirmRequest, Tool, ToolEvent, ToolStatus
 from interface.bridge import AssistantBridge
+from interface.confirm_card import ConfirmCard
 from interface.conversation_panel import ConversationPanel
+from interface.history_panel import HistoryPanel
 from interface.settings_panel import SettingsPanel
 from interface.status_ring import AIState, StatusRing
 from interface.system_panel import SystemPanel
@@ -30,14 +33,15 @@ CHECK_INTERVAL_MS = 10_000
 
 
 class MainWindow(QMainWindow):
-    def __init__(self, store: SettingsStore) -> None:
+    def __init__(self, store: SettingsStore, tools: list[Tool]) -> None:
         super().__init__()
         self._store = store
         self.settings = store.load()
-        self.bridge = AssistantBridge(self.settings)
+        self.bridge = AssistantBridge(self.settings, tools)
         self._installed: list[str] = []
         self._model: str | None = None  # the installed model in use
         self._request: int | None = None  # the reply being generated
+        self._answered = False  # whether this reply has said or done anything
 
         self.setWindowTitle("A.R.C.")
         self.setMinimumSize(860, 600)
@@ -80,6 +84,7 @@ class MainWindow(QMainWindow):
         banner_row.addWidget(self.banner_text, 1)
         banner_row.addWidget(self.retry_button)
         self.banner.hide()
+        self.confirm_card = ConfirmCard()
         self.conversation = ConversationPanel()
 
         center = QWidget()
@@ -90,13 +95,19 @@ class MainWindow(QMainWindow):
         column.addWidget(self.ring, alignment=Qt.AlignmentFlag.AlignHCenter)
         column.addWidget(self.state_label)
         column.addWidget(self.banner)
+        column.addWidget(self.confirm_card)
         column.addWidget(self.conversation, 1)
 
         self.system = SystemPanel(SystemMonitor())
+        self.history = HistoryPanel()
+        side = QVBoxLayout()
+        side.setSpacing(16)
+        side.addWidget(self.system)
+        side.addWidget(self.history, 1)
         body = QHBoxLayout()
         body.setContentsMargins(20, 20, 20, 20)
         body.setSpacing(24)
-        body.addWidget(self.system, alignment=Qt.AlignmentFlag.AlignTop)
+        body.addLayout(side)
         # The column takes the space; the side stretches centre it on wide windows.
         body.addStretch(1)
         body.addWidget(center, 1000)
@@ -129,6 +140,9 @@ class MainWindow(QMainWindow):
         self.bridge.connection_failed.connect(self._on_offline)
         self.bridge.thinking.connect(self._on_thinking)
         self.bridge.text_received.connect(self._on_text)
+        self.bridge.tool_changed.connect(self._on_tool)
+        self.bridge.confirm_needed.connect(self._on_confirm_needed)
+        self.confirm_card.answered.connect(self.bridge.answer_confirmation)
         self.bridge.finished.connect(self._on_finished)
         self.bridge.stopped.connect(self._on_stopped)
         self.bridge.failed.connect(self._on_failed)
@@ -180,6 +194,7 @@ class MainWindow(QMainWindow):
 
     def _ask(self, text: str) -> None:
         self.ring.set_compact(True)
+        self._answered = False
         self._set_state(AIState.WAITING)
         self._request = self.bridge.ask(text, self._model)
 
@@ -192,13 +207,33 @@ class MainWindow(QMainWindow):
             return
         if self.ring.state is not AIState.RESPONDING:
             self._set_state(AIState.RESPONDING)
+        self._answered = True
         self.ring.pulse()
         self.conversation.add_text(text)
+
+    def _on_tool(self, request: int, event: ToolEvent) -> None:
+        # The history also records what happened to a reply that was stopped.
+        self.history.record(event)
+        if request != self._request:
+            return
+        self._answered = True
+        if event.status is ToolStatus.CONFIRMING:
+            return  # The card appears with the first question.
+        if self.confirm_card.isVisible():
+            self.confirm_card.hide()
+            self.conversation.box.setFocus()
+        running = event.status is ToolStatus.RUNNING
+        self._set_state(AIState.ACTING if running else AIState.WAITING)
+
+    def _on_confirm_needed(self, request: int, question: ConfirmRequest) -> None:
+        if request == self._request:
+            self._set_state(AIState.CONFIRMING)
+            self.confirm_card.ask(question)
 
     def _on_finished(self, request: int, final: ChatChunk) -> None:
         if request != self._request:
             return
-        if self.ring.state is not AIState.RESPONDING:
+        if not self._answered:
             self._on_failed(request, "The model returned an empty reply. Try again.")
             return
         note = ""
@@ -217,16 +252,16 @@ class MainWindow(QMainWindow):
     def _on_failed(self, request: int, message: str) -> None:
         if request != self._request:
             return
-        answered = self.ring.state is AIState.RESPONDING
         self.conversation.end_reply("Interrupted")
         self.conversation.show_error(message)
-        if not answered:
+        if not self._answered:
             self.conversation.restore_unanswered()
         self._end_request()
         self._check_connection()
 
     def _end_request(self) -> None:
         self._request = None
+        self.confirm_card.hide()
         self._set_state(AIState.READY if self._model else AIState.OFFLINE)
 
     def _new_chat(self) -> None:

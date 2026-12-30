@@ -105,11 +105,10 @@ class SystemPanel(QFrame):
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(18, 16, 18, 18)
-        layout.setSpacing(22)
+        layout.setSpacing(18)
         layout.addWidget(QLabel("System", objectName="panelTitle"))
         for meter in (self.cpu, self.ram, self.battery):
             layout.addWidget(meter)
-        layout.addStretch()
 
         self._timer = QTimer(self)
         self._timer.setInterval(1000)
