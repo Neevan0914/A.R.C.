@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import re
+import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 
@@ -81,6 +82,9 @@ class GameMode:
     def __init__(
         self, library: GameLibrary | None = None, desktop: WindowsDesktop | None = None
     ) -> None:
+        # What was played since a moment, for the end. Set by the window.
+        self.summary: Callable[[float], str] = lambda since: ""
+        self._started = 0.0
         self.library = library or GameLibrary(AppLauncher())
         self.desktop = desktop or WindowsDesktop()
         self.closer = AppCloser(self.desktop)
@@ -95,7 +99,8 @@ class GameMode:
         if not self.active:
             return f"Game mode wasn't on{tone.pick(_NOT_ON)}"
         self.active = self.game_opened = False
-        return "Game mode is off. The AI loads again with your next question."
+        said = "Game mode is off. The AI loads again with your next question."
+        return f"{said} {self.summary(self._started)}".rstrip()
 
     async def start(
         self, phrase: Phrase, settings: Settings, unload: Callable[[], Awaitable[int | None]],
@@ -135,7 +140,7 @@ class GameMode:
             said.clear()
             game = found[0]
 
-        self.active = True
+        self.active, self._started = True, time.time()
         if settings.game_close:
             result = await self.closer.close(
                 settings.game_close, "the game still starts", toolbox, confirm, notify

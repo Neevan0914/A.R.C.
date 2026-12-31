@@ -13,7 +13,7 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
 from config.settings import DEFAULT_SARCASM, SARCASM_LEVELS, Settings, SettingsStore
-from core import briefing, game_mode, performance, reminders, routines, tone
+from core import briefing, game_mode, gaming_stats, performance, reminders, routines, tone
 from core.assistant import examples, sample, system_prompt
 from core.reminders import Reminders, find_request
 from interface.status_ring import AIState
@@ -26,7 +26,8 @@ TABLES = {
     "routine": routines._READY, "reminder": reminders._QUIPS, "set": reminders._SET_QUIPS,
     "nothing set": reminders._NOTHING_SET, "clip": clip_lines._BY_LEVEL,
     **{f"briefing from {hour}": lines for hour, lines in briefing._REMARKS},
-    **performance._QUIPS,
+    **performance._QUIPS, "nothing played": gaming_stats._NOTHING,
+    **{f"playtime {i}": lines for i, lines in enumerate(gaming_stats._JUDGEMENTS)},
 }
 
 

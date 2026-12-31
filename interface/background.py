@@ -23,7 +23,7 @@ class Background(QObject):
     def __init__(self, icon: QIcon, listener=ClipListener) -> None:
         super().__init__()
         self.active = False
-        self._introduced: set[bool] = set()
+        self._introduced: set[str] = set()
         self._listening = False
         self._listener = listener(self._heard.emit, self._failed.emit)
         self._heard.connect(self._on_heard)
@@ -45,17 +45,17 @@ class Background(QObject):
         """Without the icon there would be no way to see or quit a closed A.R.C."""
         return QSystemTrayIcon.isSystemTrayAvailable()
 
-    def start(self, listen: bool = True) -> None:
-        """Without `listen` the microphone stays off, and only reminders are waited for."""
+    def start(self, listen: bool = True, otherwise: str = "waiting for your reminders") -> None:
+        """Without `listen` the microphone stays off. `otherwise` says why it stays then."""
         self.active, self._listening = True, listen
-        doing = "listening for “Arc, clip that”" if listen else "waiting for your reminders"
+        doing = "listening for “Arc, clip that”" if listen else otherwise
         self.tray.setToolTip(f"A.R.C. is {doing}")
         self._save.setVisible(listen)
         self.tray.show()
         if listen:
             self._listener.start()
-        if listen not in self._introduced:
-            self._introduced.add(listen)
+        if doing not in self._introduced:
+            self._introduced.add(doing)
             self.notify(f"Still {doing}. To quit, right-click the icon next to the clock.")
 
     def stop(self) -> None:

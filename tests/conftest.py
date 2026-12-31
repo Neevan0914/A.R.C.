@@ -144,6 +144,7 @@ class FakeDesktop:
         self.replay_on = True  # NVIDIA Instant Replay
         self.videos: Path | None = None
         self.programs = {"Untitled - Notepad": "notepad.exe", "Spotify Premium": "spotify.exe"}
+        self.front = ("", "")  # the program file and the title
         self.stubborn: set[str] = set()  # titles that stay open when asked to close
         self.background: set[str] = set()  # programs that keep running without a window
 
@@ -168,6 +169,9 @@ class FakeDesktop:
 
     def program(self, window):
         return self.programs.get(window.title, "")
+
+    def in_front(self):
+        return self.front
 
     def process_in_front(self):
         return 0

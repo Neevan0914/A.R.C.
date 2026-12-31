@@ -20,6 +20,7 @@
 - Daily briefing: say "Arc, good morning" (see below).
 - A look at your screen: ask "Arc, what does this error mean?" (see below).
 - Performance check: ask "Arc, why is my game lagging?" (see below).
+- Gaming stats: ask "Arc, how long have I played today?" (see below).
 - A sarcasm slider, from perfect butler to merciless (see below).
 - A command history that lists every action, and whether it worked.
 - An animated ring that shows what the AI is really doing: for example processing, thinking, acting or responding.
@@ -40,6 +41,7 @@
 | Explaining what is on your screen | "What does this error mean?" |
 | Checking CPU, memory and battery | "How's my battery?" |
 | Finding out what slows things down | "Why is my game lagging?" |
+| Your playtime | "How long have I played today?" |
 
 **Safety.** The AI can only pick from this fixed list. Text it writes is never run as code or as a command. Three things need three separate confirmations: closing a window or the apps you picked for game mode or a routine, opening a file that could run a program, and opening a system tool such as PowerShell or the Registry Editor. A confirmation that isn't answered within a minute counts as a no. A.R.C. can't delete or change files.
 
@@ -70,7 +72,7 @@ Open Settings and move the **Sarcasm** slider. The line below it shows an exampl
 | Sarcastic | "Paint is open. The Louvre is clearing a wall as we speak." |
 | Merciless | "Paint is open. Somewhere, every artist who ever lived just felt a chill." |
 
-After you press **Save**, everything follows it: the AI's replies, and the remarks about your games, clips, routines and reminders. It only changes the tone, not what A.R.C. may do. The AI is told to be kind at every level when you are sad or something is serious. If it keeps its old tone for a while, start a new chat, because it also takes after its earlier replies.
+After you press **Save**, everything follows it: the AI's replies, and the remarks about your games, playtime, clips, routines and reminders. It only changes the tone, not what A.R.C. may do. The AI is told to be kind at every level when you are sad or something is serious. If it keeps its old tone for a while, start a new chat, because it also takes after its earlier replies.
 
 ## Game mode
 
@@ -188,6 +190,25 @@ For the best answer, ask by voice while the game is in front, because many games
 
 It can't measure your internet connection, or a game's own frame rate. Temperature and the size of the graphics memory are only known for NVIDIA cards.
 
+## Gaming stats
+
+A.R.C. counts how long you play each game, and has an opinion about it. Say or type:
+
+- "Arc, how long have I played today?", or "yesterday", "this week" and "this month"
+- "Arc, how many hours do I have in Fortnite?"
+- "Arc, what's my most played game?"
+- "Arc, show my gaming stats", for an overview
+
+"This week" means the last 7 days, and "this month" the last 30. When you end game mode with "Arc, game over", it also tells you how long you played. For a chart and the numbers of every game, open Settings and press **See my gaming stats**. You can delete them there too.
+
+**What counts.** Time counts while the game is the window in front. If you answer a message and come back within five minutes, that counts too. A.R.C. can't see whether you are really playing, so a game you leave open in front keeps counting until the computer sleeps or locks.
+
+**When A.R.C. is closed.** It has to be running to count. Game mode keeps it running, also when only the clip listener is left. To count every game, open Settings and set **Count how long I play** to **Also when I close A.R.C.** Closing the window then leaves an icon next to the clock, with the microphone off and the AI unloaded. It doesn't start with Windows by itself, so open it once after you turn the computer on.
+
+**Which games.** Everything from Steam, Epic, Xbox, Riot, EA, Ubisoft and GOG in its usual folder, and some others such as Minecraft and Roblox. If yours is missing, pick it under **Game mode opens** in Settings. It then counts when its window has the same name. Hours from before you used A.R.C. aren't included.
+
+**Light on your game.** Every 15 seconds it checks which window is in front, and nothing else. It never opens or changes the game. The numbers are in `playtime.json` next to your settings and never leave your computer. These questions work without the AI model, but you can ask it about the answer afterwards.
+
 ## Game clips
 
 Say "Arc, clip that" and the last seconds of your game are saved as a video. A.R.C. then gives its opinion, such as "It wasn't that good, but sure."
@@ -212,7 +233,7 @@ You need Windows 11, [Python 3.11 or newer](https://www.python.org/downloads/) a
 | Folder | Purpose |
 |---|---|
 | `main.py` | Starts the app |
-| `core/` | The AI brain: Ollama client, conversation memory, tool checks and confirmations, routines, reminders, long-term memory, looking at the screen |
+| `core/` | The AI brain: Ollama client, conversation memory, tool checks and confirmations, routines, reminders, long-term memory, looking at the screen, playtime |
 | `computer/` | The actions: apps, files, websites, windows, media, games, game clips, music, system information, performance, pictures of the screen |
 | `voice/` | Listening, the "Arc" trigger, speech recognition and speech, and the small listener for games |
 | `interface/` | The PySide6 window |
