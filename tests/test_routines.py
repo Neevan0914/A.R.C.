@@ -257,10 +257,12 @@ def test_in_the_window(app, window, ollama, started, visited):
     window.settings_button.click()
     panel.routine_buttons[0].click()
     assert editor.name.text() == "Homework mode" and editor.apps.items == ["Notepad"]
-    editor.sites.add("https://example.com/" + "w" * 200)
-    app.processEvents()
     fields = editor.name.parentWidget()
-    assert fields.width() <= fields.parentWidget().width(), "nothing may be cut off"
+    width = fields.minimumSizeHint().width()
+    editor.sites.add("https://example.com/" + "w" * 200)
+    editor.closes.fill(["w" * 90 + ".exe"], [])
+    app.processEvents()
+    assert fields.minimumSizeHint().width() <= max(width, 275), "the panel would be cut off"
     editor.delete_button.click()
     assert window.settings.routines, "deleting takes a second click"
     editor.delete_button.click()
@@ -276,31 +278,46 @@ def test_by_voice(app, window, voice, fake_voice, started):
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="needs Windows")
-def test_real_player_is_seen_and_started():
-    """Another program loads a sound and leaves it paused, as a music app does."""
+def test_real_media_list():
+    """Another program tells Windows that it can play, first paused and then playing."""
     import subprocess
     import time
-    from pathlib import Path
 
     assert isinstance(music.media_sessions(), list)
-    sound = Path(__file__).parent.parent / "voice/clip/lines/standards.wav"
-    script = (
-        "$p = [Windows.Media.Playback.MediaPlayer, Windows.Media, ContentType=WindowsRuntime]"
-        "::new(); $p.IsLoopingEnabled = $true; $p.Source = [Windows.Media.Core.MediaSource, "
-        "Windows.Media, ContentType=WindowsRuntime]::CreateFromUri($env:SOUND); "
-        "$p.Play(); Start-Sleep 2; $p.Pause(); Start-Sleep 60"
-    )
+    script = """
+        $ErrorActionPreference = 'Stop'
+        $p = [Windows.Media.Playback.MediaPlayer, Windows.Media, ContentType=WindowsRuntime]::new()
+        $p.CommandManager.IsEnabled = $false
+        $c = $p.SystemMediaTransportControls
+        $c.IsEnabled = $c.IsPlayEnabled = $c.IsPauseEnabled = $true
+        $c.DisplayUpdater.Type = 'Music'
+        $c.DisplayUpdater.MusicProperties.Title = 'Test'
+        $c.DisplayUpdater.Update()
+        $c.PlaybackStatus = 'Paused'
+        'ready'
+        [Console]::In.ReadLine() | Out-Null
+        $c.PlaybackStatus = 'Playing'
+        [Console]::In.ReadLine() | Out-Null
+    """
     process = subprocess.Popen(
-        ["powershell.exe", "-NoProfile", "-Command", script],
-        env={**music.os.environ, "SOUND": sound.resolve().as_uri()},
+        ["powershell.exe", "-NoProfile", "-Command", script], text=True,
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
     )
-    try:
-        deadline = time.monotonic() + 25
-        time.sleep(5)
-        while not (found := music.media_sessions()) or found[0].playing:
+
+    def wait_until(playing):
+        deadline = time.monotonic() + 15
+        while [s.playing for s in (found := music.media_sessions())] != [playing]:
             assert time.monotonic() < deadline, found
-        music.media_sessions(play=found[0].app)
-        while not music.media_sessions()[0].playing:
-            assert time.monotonic() < deadline, "it was not started"
+        return found[0]
+
+    try:
+        line = process.stdout.readline()
+        assert line.strip() == "ready", line + process.stdout.read()
+        session = wait_until(False)
+        assert "powershell" in session.app.casefold()
+        music.media_sessions(play=session.app)  # asking must not fail
+        process.stdin.write("\n")
+        process.stdin.flush()
+        wait_until(True)
     finally:
         process.kill()

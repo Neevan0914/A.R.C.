@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QCheckBox, QLabel, QVBoxLayout, QWidget
 
 from core.app_closer import app_label
@@ -32,7 +33,12 @@ class AppChecks(QWidget):
             box.deleteLater()
         self.boxes = {}
         for program in sorted({*chosen, *programs}, key=lambda p: app_label(p).casefold()):
-            box = QCheckBox(app_label(program).replace("&", "&&"))
+            box = QCheckBox()
+            # Shortened, so that a long name never makes the panel wider.
+            name = box.fontMetrics().elidedText(
+                app_label(program), Qt.TextElideMode.ElideRight, 220
+            )
+            box.setText(name.replace("&", "&&"))
             box.setToolTip(program)
             box.setChecked(program in chosen)
             self.boxes[program] = box
