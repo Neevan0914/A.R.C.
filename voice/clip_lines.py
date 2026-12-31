@@ -12,8 +12,16 @@ from pathlib import Path
 
 import numpy as np
 
+from core import tone
+
 FOLDER = Path(__file__).with_name("clip") / "lines"
 SAVED = {
+    # Perfect butler
+    "certainly": "Certainly. Your clip is saved.",
+    "pleasure": "With pleasure. It's saved.",
+    "splendid": "Splendid. I've saved it for you.",
+    "safely": "Very good. Your clip is safely stored.",
+    # Dry wit, some of it for sarcastic too
     "good": "It wasn't that good, but sure.",
     "posterity": "Clipped. Posterity will be the judge.",
     "intentional": "Saved. I'll pretend that was intentional.",
@@ -26,7 +34,27 @@ SAVED = {
     "impressed": "Clipped. I'm almost impressed.",
     "evidence": "Very well. The evidence is preserved.",
     "luck": "Saved. We'll call it skill.",
+    # Sarcastic
+    "ambitious": "Clipped. An ambitious choice of highlight.",
+    "internet": "Saved. I'm sure the internet will be kind.",
+    "slow-motion": "Saved. It may look better in slow motion. Most accidents do.",
+    # Merciless
+    "warning": "Saved. Future generations may use it as a warning.",
+    "sound-off": "Clipped. Best shared with the sound off. And the picture.",
+    "tutorial": "Saved. A fine tutorial on what not to do.",
+    "senses": "It's saved. You can always delete it when you come to your senses.",
+    "bot": "Clipped. Somewhere, a training bot feels better about itself.",
+    "brave": "Saved. What a brave use of disk space.",
+    "enemies": "Got it. Your enemies will want a copy.",
 }
+_BY_LEVEL: tone.Lines = (
+    ("certainly", "pleasure", "splendid", "safely"),
+    ("good", "posterity", "intentional", "short-film", "lighting", "critic", "insist",
+     "standards", "frame", "impressed", "evidence", "luck"),
+    ("good", "short-film", "lighting", "critic", "standards", "luck", "ambitious", "internet",
+     "slow-motion"),
+    ("warning", "sound-off", "tutorial", "senses", "bot", "brave", "enemies"),
+)
 FAILED = {"failed": "I tried, but no clip was saved. Check that Instant Replay is on."}
 DUE = {
     "reminder": "Pardon the interruption. One of your reminders is due.",
@@ -38,7 +66,7 @@ CHIME_RATE = 24000
 
 def pick(last: str = "") -> str:
     """The key of a line for a saved clip, never the same one twice in a row."""
-    return random.choice([key for key in SAVED if key != last])
+    return random.choice([key for key in tone.at_level(_BY_LEVEL) if key != last])
 
 
 def chime(rate: int = CHIME_RATE) -> np.ndarray:

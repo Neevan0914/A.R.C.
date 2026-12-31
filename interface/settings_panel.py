@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (
 from config.settings import CONTEXT_SIZES, MAX_ROUTINES, Routine, Settings, normalize_host
 from interface.app_checks import AppChecks
 from interface.routine_editor import RoutineEditor, app_picker, hint
+from interface.sarcasm_slider import SarcasmSlider
 
 PANEL_WIDTH = 320
 
@@ -40,6 +41,7 @@ class SettingsPanel(QFrame):
         self.host = QLineEdit()
         self.user_name = QLineEdit(maxLength=60)
         self.user_name.setPlaceholderText("Optional")
+        self.sarcasm = SarcasmSlider()
         self.context = QComboBox()
         for size in CONTEXT_SIZES:
             self.context.addItem(f"{size:,} tokens", size)
@@ -85,6 +87,8 @@ class SettingsPanel(QFrame):
         form.addWidget(QLabel("Settings", objectName="panelTitle"))
         self._field(form, "AI model", self.model)
         self._field(form, "Your name", self.user_name)
+        form.addSpacing(12)
+        form.addWidget(self.sarcasm)
         self._field(
             form, "Conversation memory", self.context,
             "Larger sizes remember more but use more graphics memory.",
@@ -181,6 +185,7 @@ class SettingsPanel(QFrame):
         self._fill_models(settings.model)
         self.host.setText(settings.host)
         self.user_name.setText(settings.user_name)
+        self.sarcasm.set_level(settings.sarcasm)
         self.context.setCurrentIndex(self.context.findData(settings.context_size))
         self.thinking.setChecked(settings.thinking)
         self.speak.setCurrentIndex(self.speak.findData(settings.speak_replies))
@@ -289,6 +294,7 @@ class SettingsPanel(QFrame):
                 model=self.model.currentData(),
                 host=host,
                 user_name=self.user_name.text().strip(),
+                sarcasm=self.sarcasm.level(),
                 context_size=self.context.currentData(),
                 thinking=self.thinking.isChecked(),
                 always_listen=self.always_listen.isChecked(),

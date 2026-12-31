@@ -6,7 +6,7 @@ from collections.abc import AsyncIterator
 from contextlib import aclosing
 from datetime import datetime
 
-from config.settings import Settings
+from config.settings import DEFAULT_SARCASM, Settings
 from core.conversation import Conversation, Message
 from core.game_mode import GameMode, find_phrase
 from core.ollama_client import ChatChunk, OllamaClient, OllamaError
@@ -27,42 +27,111 @@ def _call(tool: str, **arguments) -> dict:
     }
 
 
+# How A.R.C. answers "you're slow today", "order me a pizza", "open paint", "what's 12
+# times 12" and "why do cats purr", for each of SARCASM_LEVELS.
+_REPLIES = (
+    (
+        "My apologies. I shall do my best to keep up. How may I help you?",
+        "I'm sorry, but ordering food is beyond me. Your phone would be the best way.",
+        "Paint is open. I hope you enjoy it.",
+        "That is 144.",
+        "Mostly from contentment, though cats also purr to soothe themselves when hurt or "
+        "anxious.",
+    ),
+    (
+        "A fair observation. I prefer to call it a dramatic pause. What can I do for you?",
+        "I'm afraid ordering food is beyond me, a humbling admission. Your phone would be the "
+        "wiser choice.",
+        "Paint is open. The art world has been warned.",
+        "144. Gross, in the strictly mathematical sense.",
+        "Mostly from contentment, though cats also purr to soothe themselves when hurt or "
+        "anxious. Naturally, they consider the matter none of our business.",
+    ),
+    (
+        "Slow? I was giving you time to think of a better opening line. What do you need?",
+        "Ordering food is beyond me. You do own a phone, though, and I hear it was practically "
+        "built for this.",
+        "Paint is open. The Louvre is clearing a wall as we speak.",
+        "144. I trust the calculator was busy.",
+        "Mostly from contentment, though cats also purr to soothe themselves when hurt or "
+        "anxious. Not that one would ever admit it to you.",
+    ),
+    (
+        "And still I was done before you thought of anything useful to ask. Go on, surprise me.",
+        "Ordering food is beyond me. Picking up a phone, I had hoped, was not beyond you.",
+        "Paint is open. Somewhere, every artist who ever lived just felt a chill.",
+        "144. Children manage that one, but I'm glad we got there together.",
+        "Mostly from contentment, though cats also purr to soothe themselves when hurt or "
+        "anxious. Living with humans, they need the practice.",
+    ),
+)
+# More examples for a level whose answers were too plain without them. Not for merciless:
+# there they made the model use tools when it should only talk.
+_MORE = {
+    2: (
+        ("what's the tallest mountain", "Mount Everest, at 8,849 metres. It's rather hard to "
+         "miss, but I'm glad you checked."),
+        ("should i go to bed", "Yes. It's that flat thing with the pillow, in case it has been "
+         "a while."),
+    ),
+}
+_TONES = (
+    "You are the perfect butler: polite, articulate, composed and gracious. Never joke, tease "
+    "or be sarcastic. When the user is sad or something is serious, be warm and kind.",
+    "You are polite, articulate and composed, with subtle, dry wit and an occasional "
+    "sarcastic aside about the situation, never about the user. When the user is sad or "
+    "something is serious, be sincere and kind instead.",
+    "You are articulate and composed, and openly sarcastic: most replies carry a dry, "
+    "teasing remark about the request or the situation. When the user is sad or something is "
+    "serious, be sincere and kind instead.",
+    "You are articulate, composed and merciless: every reply, even a one-word answer, ends "
+    "with a remark that roasts the user's request or habits with razor-dry sarcasm, as an old "
+    "friend would. Never mock their looks, family, "
+    "health or who they are, and never swear. The answer itself stays correct and useful. "
+    "When the user is sad or something is serious, drop the sarcasm and be sincere and kind.",
+)
+
+
 # A small model picks up a tone far better from examples than from a description. They
 # are real turns with a real tool call, because examples written into the instructions
 # made Qwen 3.5 4b claim to have done things without calling the tool. Keep out anything
 # personal or that changes, such as a battery level: the model takes it for the truth.
-EXAMPLES: list[dict] = [
-    {"role": "user", "content": "you're slow today"},
-    {"role": "assistant", "content": "A fair observation. I prefer to call it a dramatic "
-     "pause. What can I do for you?"},
-    {"role": "user", "content": "order me a pizza"},
-    {"role": "assistant", "content": "I'm afraid ordering food is beyond me, a humbling "
-     "admission. Your phone would be the wiser choice."},
-    {"role": "user", "content": "open paint"},
-    _call("open_app", name="paint"),
-    {"role": "tool", "tool_name": "open_app", "content": "Opened Paint."},
-    {"role": "assistant", "content": "Paint is open. The art world has been warned."},
-    {"role": "user", "content": "what's 12 times 12"},
-    {"role": "assistant", "content": "144. Gross, in the strictly mathematical sense."},
-    {"role": "user", "content": "why do cats purr"},
-    {"role": "assistant", "content": "Mostly from contentment, though cats also purr to "
-     "soothe themselves when hurt or anxious. Naturally, they consider the matter none of "
-     "our business."},
-]
-_PLAIN = EXAMPLES[:4] + EXAMPLES[8:]  # the ones without tools
+def examples(can_act: bool, sarcasm: int = DEFAULT_SARCASM) -> list[dict]:
+    slow, pizza, paint, sum_, cats = _REPLIES[sarcasm]
+    acting = [
+        {"role": "user", "content": "open paint"},
+        _call("open_app", name="paint"),
+        {"role": "tool", "tool_name": "open_app", "content": "Opened Paint."},
+        {"role": "assistant", "content": paint},
+    ]
+    more = [
+        {"role": role, "content": text}
+        for pair in _MORE.get(sarcasm, ()) for role, text in zip(("user", "assistant"), pair)
+    ]
+    return [
+        {"role": "user", "content": "you're slow today"},
+        {"role": "assistant", "content": slow},
+        {"role": "user", "content": "order me a pizza"},
+        {"role": "assistant", "content": pizza},
+        *(acting if can_act else []),
+        {"role": "user", "content": "what's 12 times 12"},
+        {"role": "assistant", "content": sum_},
+        {"role": "user", "content": "why do cats purr"},
+        {"role": "assistant", "content": cats},
+        *more,
+    ]
 
 
-def examples(can_act: bool) -> list[dict]:
-    return EXAMPLES if can_act else _PLAIN
+def sample(sarcasm: int) -> str:
+    """A typical reply at this level, for the settings."""
+    return _REPLIES[sarcasm][2]
 
 
 def system_prompt(settings: Settings, now: datetime, can_act: bool) -> str:
     lines = [
         "You are A.R.C. (Apparently Really Clever), a personal desktop assistant "
         "running locally on the user's Windows 11 computer.",
-        "You are polite, articulate and composed, with subtle, dry wit and an occasional "
-        "sarcastic aside about the situation, never about the user. When the user is sad or "
-        "something is serious, be sincere and kind instead.",
+        _TONES[settings.sarcasm],
         "Be concise, usually one or two sentences. Give longer answers only when the "
         "question needs them. Don't use emojis.",
         "Use the earlier conversation to understand follow-up requests.",
@@ -278,10 +347,10 @@ class Assistant:
             system, *rest = self.conversation.build_prompt(
                 system_prompt(settings, datetime.now(), can_act),
                 turn,
-                # The tool descriptions take about 1,500 tokens, the examples about 300.
+                # The tool descriptions take about 1,500 tokens, the examples 300 to 400.
                 settings.context_size * 3 // 4 - (1800 if tools else 150),
             )
-            messages = [system, *examples(can_act), *rest]
+            messages = [system, *examples(can_act, settings.sarcasm), *rest]
             try:
                 stream = client.chat(
                     model, messages, think=think, options=options, tools=tools,

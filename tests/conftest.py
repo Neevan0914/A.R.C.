@@ -14,6 +14,9 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
 
+from config.settings import DEFAULT_SARCASM  # noqa: E402
+
+
 class FakeOllama:
     """Speaks the parts of the Ollama API that A.R.C. uses, over HTTP."""
 
@@ -115,10 +118,12 @@ class FakeOllama:
 
 def chat_in(messages: list[dict]) -> list[str]:
     """What was said in the real conversation, without the instructions and examples."""
+    from config.settings import SARCASM_LEVELS
     from core.assistant import examples
 
-    for can_act in (True, False):
-        shown = examples(can_act)
+    kinds = [(act, level) for act in (True, False) for level in range(len(SARCASM_LEVELS))]
+    for can_act, sarcasm in kinds:
+        shown = examples(can_act, sarcasm)
         if messages[1:1 + len(shown)] == shown:
             return [m["content"] for m in messages[1 + len(shown):]]
     raise AssertionError("The examples are missing")
@@ -172,6 +177,14 @@ class FakeDesktop:
         if self.replay_on:
             (self.videos / "Some Game").mkdir(exist_ok=True)
             (self.videos / "Some Game" / f"clip_{len(self.log)}.mp4").write_bytes(b"x")
+
+
+@pytest.fixture(autouse=True)
+def usual_tone():
+    from core import tone
+
+    yield
+    tone.set_level(DEFAULT_SARCASM)
 
 
 @pytest.fixture

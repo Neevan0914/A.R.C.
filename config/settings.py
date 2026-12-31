@@ -17,6 +17,8 @@ DEFAULT_MODEL = "qwen3.5:4b"
 DEFAULT_HOST = "http://127.0.0.1:11434"
 CONTEXT_SIZES = (4096, 8192, 16384, 32768)
 MAX_ROUTINES = 50
+SARCASM_LEVELS = ("Perfect butler", "Dry wit", "Sarcastic", "Merciless")
+DEFAULT_SARCASM = 1
 SPEAK_CHOICES = ("voice", "always", "never")  # "voice": when spoken to
 
 
@@ -95,6 +97,7 @@ class Settings:
     thinking: bool = False
     always_listen: bool = False
     speak_replies: str = "voice"
+    sarcasm: int = DEFAULT_SARCASM  # an index of SARCASM_LEVELS
     clip_when_closed: bool = False
     game: str = ""  # the name of the game that game mode opens
     game_close: list[str] = field(default_factory=list)  # programs such as chrome.exe
@@ -122,6 +125,8 @@ class Settings:
                 setattr(settings, name, data[name])
         if data.get("speak_replies") in SPEAK_CHOICES:
             settings.speak_replies = data["speak_replies"]
+        if type(data.get("sarcasm")) is int and 0 <= data["sarcasm"] < len(SARCASM_LEVELS):
+            settings.sarcasm = data["sarcasm"]
         if isinstance(data.get("game"), str):
             settings.game = data["game"].strip()[:200]
         settings.game_close = _programs(data.get("game_close"))
