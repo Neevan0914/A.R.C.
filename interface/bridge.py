@@ -14,6 +14,7 @@ from config.settings import Settings
 from core.assistant import Assistant
 from core.briefing import briefing_tool
 from core.game_mode import GameMode
+from core.memories import Memories
 from core.ollama_client import OllamaError
 from core.reminders import Reminders, reminder_tools
 from core.routines import Routines
@@ -44,7 +45,7 @@ class AssistantBridge(QObject):
 
     def __init__(
         self, settings: Settings, tools: list[Tool], game: GameMode, routines: Routines,
-        reminders: Reminders, weather: Weather,
+        reminders: Reminders, weather: Weather, memories: Memories,
     ) -> None:
         super().__init__()
         self._runner = AsyncRunner()
@@ -54,7 +55,9 @@ class AssistantBridge(QObject):
                 reminders, weather, SystemMonitor(), lambda: self._assistant.settings.place
             ),
         ])
-        self._assistant = Assistant(settings, self._toolbox, game, routines, reminders)
+        self._assistant = Assistant(
+            settings, self._toolbox, game, routines, reminders, memories
+        )
         self._game = game
         self._task: asyncio.Task | None = None
         # Starting, stopping and clearing happen strictly one after another.

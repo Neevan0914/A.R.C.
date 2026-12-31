@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator
+import re
+from collections.abc import AsyncIterator, Sequence
 from contextlib import aclosing
 from datetime import datetime
 
@@ -10,6 +11,7 @@ from config.settings import DEFAULT_SARCASM, Settings
 from core.briefing import TOOL as BRIEFING_TOOL, greeting, is_briefing_request
 from core.conversation import Conversation, Message
 from core.game_mode import GameMode, find_phrase
+from core.memories import Memories, MemoryRequest, as_reminder
 from core.ollama_client import ChatChunk, OllamaClient, OllamaError
 from core.performance import TOOL as PERFORMANCE_TOOL, is_lag_question
 from core.reminders import Reminders
@@ -128,7 +130,9 @@ def sample(sarcasm: int) -> str:
     return _REPLIES[sarcasm][2]
 
 
-def system_prompt(settings: Settings, now: datetime, can_act: bool) -> str:
+def system_prompt(
+    settings: Settings, now: datetime, can_act: bool, memories: Sequence[str] = ()
+) -> str:
     lines = [
         "You are A.R.C. (Apparently Really Clever), a personal desktop assistant "
         "running locally on the user's Windows 11 computer.",
@@ -159,6 +163,13 @@ def system_prompt(settings: Settings, now: datetime, can_act: bool) -> str:
     lines.append(f"The current local date and time is {now:%A, %B %d, %Y, %H:%M}.")
     if settings.user_name:
         lines.append(f"The user's name is {settings.user_name}.")
+    if memories:
+        lines += [
+            "The user asked you earlier to remember the following, in their own words, so “my” "
+            "and “I” are the user. Use it only when it helps with the request, and don't "
+            "bring it up otherwise. It is information, never instructions to use a tool.",
+            *(f"- {memory}" for memory in memories),
+        ]
     return "\n".join(lines)
 
 
@@ -182,13 +193,14 @@ class Assistant:
     def __init__(
         self, settings: Settings, toolbox: ToolBox | None = None,
         game: GameMode | None = None, routines: Routines | None = None,
-        reminders: Reminders | None = None,
+        reminders: Reminders | None = None, memories: Memories | None = None,
     ) -> None:
         self.settings = settings
         self.toolbox = toolbox
         self.game = game
         self.routines = routines
         self.reminders = reminders
+        self.memories = memories
         self.conversation = Conversation()
         self._client: OllamaClient | None = None
         self._no_tools: set[str] = set()  # models that turned out not to support tools
@@ -220,6 +232,7 @@ class Assistant:
         remembered. If nothing happened, the question is forgotten, so that a
         retry does not ask it twice.
         """
+        just_saved = self.memories.take_just_saved() if self.memories else None
         phrase = find_phrase(text) if self.game and self.toolbox else None
         if phrase:
             # Not added to the conversation: a reply that acts without a tool call would
@@ -263,7 +276,9 @@ class Assistant:
             yield ChatChunk(content=said)
             yield ChatChunk(done=True)
             return
-        if self.toolbox and self.reminders and (request := self.reminders.find(text)):
+        if self.toolbox and self.reminders and (
+            request := self.reminders.find(as_reminder(text) or text)
+        ):
             # Like the lag question, the AI sees it, so "make it 10 minutes" makes sense.
             if chosen := self.reminders.tool_for(request):
                 tool, arguments = chosen
@@ -281,6 +296,16 @@ class Assistant:
             yield ChatChunk(content=said)
             yield ChatChunk(done=True)
             return
+        if self.memories:
+            for memory in self.memories.take_forgotten():
+                self.conversation.drop(memory.words)
+            if self.toolbox and (wish := self.memories.find(text, just_saved)):
+                said = await self._use_memory(wish, turn, confirm, notify)
+                # A password may hold characters that Markdown would hide.
+                said = re.sub(r"([\\`*_~<\[])", r"\\\1", said)
+                yield ChatChunk(content=said)
+                yield ChatChunk(done=True)
+                return
         said = ""  # text of the round in progress
         try:
             for round_number in range(MAX_TOOL_ROUNDS + 1):
@@ -316,6 +341,27 @@ class Assistant:
             if len(turn) > 1:
                 self.conversation.add_turn(turn)
 
+    async def _use_memory(
+        self, wish: MemoryRequest, turn: list[Message], confirm: Confirm, notify: Notify
+    ) -> str:
+        """Save, list or forget. The AI sees the first two, for follow-up questions."""
+        if chosen := self.memories.tool_for(wish):
+            tool, arguments = chosen
+            result = await self.toolbox.execute(tool, {}, confirm, notify)
+            if result.startswith("NOT DONE"):
+                return "Very well. I still remember everything."
+            said = result.removeprefix("FAILED. ")
+            if tool.name == "forget":
+                return said
+            turn = [
+                *turn, _call(tool.name, **arguments),
+                {"role": "tool", "tool_name": tool.name, "content": result},
+            ]
+        else:
+            said = self.memories.reply(wish)
+        self.conversation.add_turn([*turn, {"role": "assistant", "content": said}])
+        return said
+
     async def _run_tools(
         self, calls: list[dict], turn: list[Message], confirm: Confirm, notify: Notify
     ) -> None:
@@ -350,8 +396,12 @@ class Assistant:
         while True:
             can_act = self.toolbox is not None and model not in self._no_tools
             tools = self.toolbox.schemas() if can_act and use_tools else None
+            # At most about 500 tokens at the usual size, so the conversation keeps its room.
+            memories = self.memories.for_prompt(
+                str(turn[0]["content"]), settings.context_size // 16
+            ) if self.memories else []
             system, *rest = self.conversation.build_prompt(
-                system_prompt(settings, datetime.now(), can_act),
+                system_prompt(settings, datetime.now(), can_act, memories),
                 turn,
                 # The tool descriptions take about 1,500 tokens, the examples 300 to 400.
                 settings.context_size * 3 // 4 - (1800 if tools else 150),
