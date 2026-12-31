@@ -11,6 +11,7 @@ from core.conversation import Conversation, Message
 from core.game_mode import GameMode, find_phrase
 from core.ollama_client import ChatChunk, OllamaClient, OllamaError
 from core.performance import TOOL as PERFORMANCE_TOOL, is_lag_question
+from core.reminders import Reminders
 from core.routines import Routines, find_routine, is_list_request, list_routines
 from core.tools import Confirm, Notify, ToolBox
 
@@ -34,8 +35,8 @@ EXAMPLES: list[dict] = [
     {"role": "user", "content": "you're slow today"},
     {"role": "assistant", "content": "A fair observation. I prefer to call it a dramatic "
      "pause. What can I do for you?"},
-    {"role": "user", "content": "set an alarm for 7"},
-    {"role": "assistant", "content": "I'm afraid alarms are beyond me, a humbling "
+    {"role": "user", "content": "order me a pizza"},
+    {"role": "assistant", "content": "I'm afraid ordering food is beyond me, a humbling "
      "admission. Your phone would be the wiser choice."},
     {"role": "user", "content": "open paint"},
     _call("open_app", name="paint"),
@@ -111,11 +112,13 @@ class Assistant:
     def __init__(
         self, settings: Settings, toolbox: ToolBox | None = None,
         game: GameMode | None = None, routines: Routines | None = None,
+        reminders: Reminders | None = None,
     ) -> None:
         self.settings = settings
         self.toolbox = toolbox
         self.game = game
         self.routines = routines
+        self.reminders = reminders
         self.conversation = Conversation()
         self._client: OllamaClient | None = None
         self._no_tools: set[str] = set()  # models that turned out not to support tools
@@ -182,6 +185,24 @@ class Assistant:
                 {"role": "tool", "tool_name": PERFORMANCE_TOOL, "content": result},
                 {"role": "assistant", "content": said},
             ])
+            yield ChatChunk(content=said)
+            yield ChatChunk(done=True)
+            return
+        if self.toolbox and self.reminders and (request := self.reminders.find(text)):
+            # Like the lag question, the AI sees it, so "make it 10 minutes" makes sense.
+            if chosen := self.reminders.tool_for(request):
+                tool, arguments = chosen
+                result = await self.toolbox.execute(tool, {}, confirm, notify)
+                said = result.removeprefix("FAILED. ")
+                if said == result and (quip := self.reminders.quip(request)):
+                    said += f" {quip}"
+                turn += [
+                    _call(tool.name, **arguments),
+                    {"role": "tool", "tool_name": tool.name, "content": result},
+                ]
+            else:
+                said = self.reminders.reply(request)
+            self.conversation.add_turn([*turn, {"role": "assistant", "content": said}])
             yield ChatChunk(content=said)
             yield ChatChunk(done=True)
             return
@@ -257,8 +278,8 @@ class Assistant:
             system, *rest = self.conversation.build_prompt(
                 system_prompt(settings, datetime.now(), can_act),
                 turn,
-                # The tool descriptions take about 1,200 tokens, the examples about 300.
-                settings.context_size * 3 // 4 - (1500 if tools else 150),
+                # The tool descriptions take about 1,500 tokens, the examples about 300.
+                settings.context_size * 3 // 4 - (1800 if tools else 150),
             )
             messages = [system, *examples(can_act), *rest]
             try:

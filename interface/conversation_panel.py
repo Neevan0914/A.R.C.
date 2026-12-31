@@ -188,7 +188,7 @@ class ConversationPanel(QWidget):
         self._follow = True
 
         self.empty_hint = QLabel(
-            "Ask a question, or try “open Spotify”, “find my resume” or “how’s my battery?”",
+            "Ask a question, or try “open Spotify”, “remind me in 20 minutes to eat” or “how’s my battery?”",
             objectName="muted",
         )
         self.empty_hint.setAlignment(Qt.AlignmentFlag.AlignCenter)
