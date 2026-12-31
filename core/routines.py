@@ -16,6 +16,7 @@ from computer.web import clean_url, open_website
 from config.settings import Routine
 from core import tone
 from core.app_closer import AppCloser, join
+from core.briefing import is_briefing_request
 from core.game_mode import CALL, find_phrase
 from core.performance import is_lag_question
 from core.reminders import find_request
@@ -112,7 +113,8 @@ def name_problem(name: str, others: list[Routine]) -> str:
     if any(_key(name) == _key(other.name) for other in others):
         return "You already have a routine with that name."
     if (find_phrase(name) or is_clip_request(name) or is_lag_question(name)
-            or find_request(name) or is_list_request(name) or _key(name) in ("stop", "cancel", "quiet", "arc", "snooze")):
+            or find_request(name) or is_list_request(name) or is_briefing_request(name)
+            or _key(name) in ("stop", "cancel", "quiet", "arc", "snooze")):
         return "A.R.C. already uses that phrase for something else. Pick another name."
     return ""
 

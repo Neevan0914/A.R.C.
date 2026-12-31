@@ -7,6 +7,7 @@ from contextlib import aclosing
 from datetime import datetime
 
 from config.settings import DEFAULT_SARCASM, Settings
+from core.briefing import TOOL as BRIEFING_TOOL, greeting, is_briefing_request
 from core.conversation import Conversation, Message
 from core.game_mode import GameMode, find_phrase
 from core.ollama_client import ChatChunk, OllamaClient, OllamaError
@@ -244,14 +245,19 @@ class Assistant:
                 yield ChatChunk(done=True)
                 return
         turn: list[Message] = [{"role": "user", "content": text}]
-        if self.toolbox and is_lag_question(text):
+        briefing = is_briefing_request(text)
+        if self.toolbox and (briefing or is_lag_question(text)):
             # Answered without the AI, which would take memory from the game. It does see
-            # what happened, so that "close it, then" makes sense afterwards.
-            result = await self.toolbox.execute(PERFORMANCE_TOOL, {}, confirm, notify)
+            # what happened, so that "close it, then" or "do I need an umbrella?" makes
+            # sense afterwards.
+            tool = BRIEFING_TOOL if briefing else PERFORMANCE_TOOL
+            result = await self.toolbox.execute(tool, {}, confirm, notify)
             said = result.removeprefix("FAILED. ")
+            if briefing:
+                said = f"{greeting(datetime.now(), self.settings.user_name)}\n\n{said}"
             self.conversation.add_turn([
-                *turn, _call(PERFORMANCE_TOOL),
-                {"role": "tool", "tool_name": PERFORMANCE_TOOL, "content": result},
+                *turn, _call(tool),
+                {"role": "tool", "tool_name": tool, "content": result},
                 {"role": "assistant", "content": said},
             ])
             yield ChatChunk(content=said)

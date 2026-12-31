@@ -111,6 +111,11 @@ class Reminder:
             return f"your alarm {moment(self.due)}"
         return f"your reminder {yours(self.about)}".rstrip() + f" {moment(self.due)}"
 
+    def describe(self, now: float) -> str:
+        """Its name, and for a timer how long it still runs."""
+        left = f", with {length(max(1, self.due - now))} left" if self.kind == TIMER else ""
+        return self.name + left
+
     def announcement(self) -> str:
         """What A.R.C. says when it is due. Always the same for the same reminder and
         level of sarcasm, so that it can be recorded ahead of time."""
@@ -384,10 +389,7 @@ class Reminders:
         if not waiting:
             return f"Nothing is set. {tone.pick(_NOTHING_SET)}"
         now = time.time()
-        rows = [
-            f"{r.name}, with {length(max(1, r.due - now))} left" if r.kind == TIMER else r.name
-            for r in waiting
-        ]
+        rows = [r.describe(now) for r in waiting]
         return f"You have {join(rows)}." if len(rows) == 1 else "You have:\n" + "\n".join(
             f"- {row}" for row in rows
         )
