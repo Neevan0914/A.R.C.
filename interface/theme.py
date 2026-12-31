@@ -68,6 +68,8 @@ QPushButton:hover {{ border-color: #35507a; background: #1c2a42; }}
 QPushButton:pressed {{ background: {PANEL}; }}
 QPushButton:focus {{ border-color: {CYAN}; }}
 QPushButton:disabled {{ color: #5d6d85; background: {PANEL}; }}
+QPushButton#listItem {{ text-align: left; }}
+QPushButton#small {{ padding: 3px 8px; font-size: 12px; }}
 QPushButton#primary {{
     background: {CYAN}; color: #06222b; border: 1px solid {CYAN}; font-weight: 600;
 }}

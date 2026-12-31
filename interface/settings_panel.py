@@ -12,18 +12,21 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QPushButton,
     QScrollArea,
+    QStackedWidget,
     QVBoxLayout,
     QWidget,
 )
 
-from config.settings import CONTEXT_SIZES, Settings, normalize_host
-from core.game_mode import app_label
+from config.settings import CONTEXT_SIZES, MAX_ROUTINES, Routine, Settings, normalize_host
+from interface.app_checks import AppChecks
+from interface.routine_editor import RoutineEditor, app_picker, hint
 
 PANEL_WIDTH = 320
 
 
 class SettingsPanel(QFrame):
     saved = Signal(object)  # Settings
+    routines_changed = Signal(list)  # saved at once, apart from the other settings
 
     def __init__(self) -> None:
         super().__init__(objectName="settingsPanel")
@@ -46,21 +49,21 @@ class SettingsPanel(QFrame):
             self.speak.addItem(name, value)
         self.always_listen = QCheckBox("Always listen for “Arc”")
         self.clip_when_closed = QCheckBox("Listen for clips when I close A.R.C.")
-        self.game = QComboBox()
-        self.game.setSizeAdjustPolicy(
-            QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon
-        )
-        self.close_boxes: dict[str, QCheckBox] = {}
-        self._close_list = QVBoxLayout()
-        self._close_list.setSpacing(8)
-        self.close_hint = self._hint("")
+        self.game = app_picker()
+        self.closes = AppChecks()
+        self.routines: list[Routine] = []
+        self.routine_buttons: list[QPushButton] = []
+        self._routine_list = QVBoxLayout()
+        self._routine_list.setSpacing(6)
+        self.new_routine = QPushButton("New routine")
+        self.new_routine.clicked.connect(lambda: self._edit_routine(None))
+        self._editing: int | None = None
         self.error = QLabel("", objectName="errorText")
         self.error.setWordWrap(True)
         self.error.hide()
 
         # The content keeps its width while the panel slides, so it never reflows.
         content = QWidget()
-        content.setFixedWidth(PANEL_WIDTH - 1)
         column = QVBoxLayout(content)
         column.setContentsMargins(0, 20, 0, 20)
         fields = QWidget(objectName="messageList")
@@ -81,21 +84,29 @@ class SettingsPanel(QFrame):
         )
         form.addSpacing(16)
         form.addWidget(self.thinking)
-        form.addWidget(self._hint("Better on hard questions, but slower."))
+        form.addWidget(hint("Better on hard questions, but slower."))
         self._field(form, "Speak replies aloud", self.speak)
         form.addSpacing(16)
         form.addWidget(self.always_listen)
-        form.addWidget(self._hint(
+        form.addWidget(hint(
             "Keeps the microphone on. Speech is only processed on this computer, and "
             "anything that doesn't start with “Arc” is ignored."
         ))
         form.addSpacing(16)
         form.addWidget(self.clip_when_closed)
-        form.addWidget(self._hint(
+        form.addWidget(hint(
             "For games. Closing the window frees the AI's memory and keeps only a small "
             "listener on, for “Arc, clip that”. The clip comes from NVIDIA Instant Replay, "
             "so turn that on too (Alt+Z). To quit, use the icon next to the clock."
         ))
+        form.addSpacing(16)
+        form.addWidget(QLabel("Routines"))
+        form.addWidget(hint(
+            "Your own commands, such as “Arc, homework mode”. Each opens and closes what you "
+            "choose."
+        ))
+        form.addLayout(self._routine_list)
+        form.addWidget(self.new_routine)
         self._field(
             form, "Game mode opens", self.game,
             "Say or type “Arc, game time”. It also unloads the AI to free memory. "
@@ -103,8 +114,7 @@ class SettingsPanel(QFrame):
         )
         form.addSpacing(10)
         form.addWidget(QLabel("Game mode closes"))
-        form.addLayout(self._close_list)
-        form.addWidget(self.close_hint)
+        form.addWidget(self.closes)
         self._field(form, "Ollama address", self.host)
         form.addSpacing(10)
         form.addWidget(self.error)
@@ -122,7 +132,15 @@ class SettingsPanel(QFrame):
 
         outer = QHBoxLayout(self)
         outer.setContentsMargins(1, 0, 0, 0)
-        outer.addWidget(content, alignment=Qt.AlignmentFlag.AlignLeft)
+        self.editor = RoutineEditor()
+        self.editor.done.connect(self._routine_done)
+        self.editor.deleted.connect(lambda: self._routine_done(None))
+        self.editor.cancelled.connect(self._leave_editor)
+        self.pages = QStackedWidget()
+        self.pages.setFixedWidth(PANEL_WIDTH - 1)
+        self.pages.addWidget(content)
+        self.pages.addWidget(self.editor)
+        outer.addWidget(self.pages, alignment=Qt.AlignmentFlag.AlignLeft)
 
         self._slide = QPropertyAnimation(self, b"maximumWidth", self)
         self._slide.setDuration(200)
@@ -149,7 +167,9 @@ class SettingsPanel(QFrame):
         self.always_listen.setChecked(settings.always_listen)
         self.clip_when_closed.setChecked(settings.clip_when_closed)
         self._fill_games(settings.game, [], [])
-        self._fill_close(settings.game_close, [])
+        self.closes.fill(settings.game_close, [])
+        self.set_routines(settings.routines)
+        self.pages.setCurrentIndex(0)
         self.error.hide()
         self._open = True
         self.show()
@@ -182,7 +202,8 @@ class SettingsPanel(QFrame):
         """Fill in what was found on the computer. Keeps what is chosen now."""
         if self._open:
             self._fill_games(self.game.currentData(), games, apps)
-            self._fill_close(self._chosen_to_close(), programs)
+            self.closes.fill(self.closes.chosen(), programs)
+            self.editor.set_choices(games, apps, programs)
 
     def _fill_games(self, selected: str, games: list[str], apps: list[str]) -> None:
         self.game.clear()
@@ -194,25 +215,43 @@ class SettingsPanel(QFrame):
                 self.game.addItem(name, name)
         self.game.setCurrentIndex(self.game.findData(selected))
 
-    def _fill_close(self, chosen: list[str], programs: list[str]) -> None:
-        for box in self.close_boxes.values():
-            self._close_list.removeWidget(box)
-            box.hide()
-            box.deleteLater()
-        self.close_boxes = {}
-        for program in sorted({*chosen, *programs}, key=lambda p: app_label(p).casefold()):
-            box = QCheckBox(app_label(program).replace("&", "&&"))
-            box.setToolTip(program)
-            box.setChecked(program in chosen)
-            self.close_boxes[program] = box
-            self._close_list.addWidget(box)
-        self.close_hint.setText(
-            "These are the apps that are open now. A.R.C. asks three times before it closes "
-            "them." if self.close_boxes else "Open an app to see it here."
-        )
+    # Routines
 
-    def _chosen_to_close(self) -> list[str]:
-        return [program for program, box in self.close_boxes.items() if box.isChecked()]
+    def set_routines(self, routines: list[Routine]) -> None:
+        self.routines = list(routines)
+        for button in self.routine_buttons:
+            self._routine_list.removeWidget(button)
+            button.hide()
+            button.deleteLater()
+        self.routine_buttons = []
+        self.new_routine.setEnabled(len(self.routines) < MAX_ROUTINES)
+        for index, routine in enumerate(self.routines):
+            button = QPushButton(routine.name.replace("&", "&&"), objectName="listItem")
+            button.setToolTip("Change this routine")
+            button.clicked.connect(lambda _=False, i=index: self._edit_routine(i))
+            self.routine_buttons.append(button)
+            self._routine_list.addWidget(button)
+
+    def _edit_routine(self, index: int | None) -> None:
+        self._editing = index
+        others = [r for i, r in enumerate(self.routines) if i != index]
+        self.editor.open(None if index is None else self.routines[index], others)
+        self.pages.setCurrentIndex(1)
+
+    def _routine_done(self, routine: Routine | None) -> None:
+        """Save what was edited, or delete it when there is None."""
+        routines = list(self.routines)
+        at = len(routines) if self._editing is None else self._editing
+        routines[at:at + 1] = [routine] if routine else []
+        self.routines_changed.emit(routines)
+
+    def routines_saved(self, routines: list[Routine]) -> None:
+        self.set_routines(routines)
+        self._leave_editor()
+
+    def _leave_editor(self) -> None:
+        self.pages.setCurrentIndex(0)
+        self.new_routine.setFocus()
 
     def _save(self) -> None:
         try:
@@ -232,7 +271,8 @@ class SettingsPanel(QFrame):
                 speak_replies=self.speak.currentData(),
                 clip_when_closed=self.clip_when_closed.isChecked(),
                 game=self.game.currentData() or "",
-                game_close=self._chosen_to_close(),
+                game_close=self.closes.chosen(),
+                routines=self.routines,
             )
         )
 
@@ -240,18 +280,12 @@ class SettingsPanel(QFrame):
         self.error.setText(text)
         self.error.show()
 
-    def _field(self, form: QVBoxLayout, name: str, widget: QWidget, hint: str = "") -> None:
+    def _field(self, form: QVBoxLayout, name: str, widget: QWidget, note: str = "") -> None:
         label = QLabel(name)
         label.setBuddy(widget)
         widget.setAccessibleName(name)
         form.addSpacing(12)
         form.addWidget(label)
         form.addWidget(widget)
-        if hint:
-            form.addWidget(self._hint(hint))
-
-    @staticmethod
-    def _hint(text: str) -> QLabel:
-        label = QLabel(text, objectName="muted")
-        label.setWordWrap(True)
-        return label
+        if note:
+            form.addWidget(hint(note))

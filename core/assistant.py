@@ -11,6 +11,7 @@ from core.conversation import Conversation, Message
 from core.game_mode import GameMode, find_phrase
 from core.ollama_client import ChatChunk, OllamaClient, OllamaError
 from core.performance import TOOL as PERFORMANCE_TOOL, is_lag_question
+from core.routines import Routines, find_routine, is_list_request, list_routines
 from core.tools import Confirm, Notify, ToolBox
 
 
@@ -108,11 +109,13 @@ def pick_model(wanted: str, installed: list[str]) -> str | None:
 
 class Assistant:
     def __init__(
-        self, settings: Settings, toolbox: ToolBox | None = None, game: GameMode | None = None
+        self, settings: Settings, toolbox: ToolBox | None = None,
+        game: GameMode | None = None, routines: Routines | None = None,
     ) -> None:
         self.settings = settings
         self.toolbox = toolbox
         self.game = game
+        self.routines = routines
         self.conversation = Conversation()
         self._client: OllamaClient | None = None
         self._no_tools: set[str] = set()  # models that turned out not to support tools
@@ -158,6 +161,16 @@ class Assistant:
             yield ChatChunk(content=said)
             yield ChatChunk(done=True)
             return
+        if self.toolbox and self.routines:
+            said = ""
+            if routine := find_routine(text, self.settings.routines):
+                said = await self.routines.run(routine, self.toolbox, confirm, notify)
+            elif is_list_request(text):
+                said = list_routines(self.settings.routines)
+            if said:  # Kept out of the conversation, as with game mode.
+                yield ChatChunk(content=said)
+                yield ChatChunk(done=True)
+                return
         turn: list[Message] = [{"role": "user", "content": text}]
         if self.toolbox and is_lag_question(text):
             # Answered without the AI, which would take memory from the game. It does see

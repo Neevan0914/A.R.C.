@@ -197,6 +197,36 @@ def game(desktop, started):
     return GameMode(GameLibrary(launcher, lambda: games, started.append), desktop)
 
 
+class FakeMusic:
+    """Windows' list of apps that can play something."""
+
+    def __init__(self) -> None:
+        self.apps: dict[str, bool] = {}  # id, and whether it plays
+        self.obeys = True  # whether an app starts when asked to
+        self.asked: list[str] = []
+
+    def sessions(self, play=""):
+        from computer.music import Session
+
+        if play:
+            self.asked.append(play)
+            self.apps[play] = self.obeys
+        return [Session(app, playing) for app, playing in self.apps.items()]
+
+
+@pytest.fixture
+def media():
+    return FakeMusic()
+
+
+@pytest.fixture
+def routines(game, desktop, media):
+    from computer.music import MusicPlayer
+    from core.routines import Routines
+
+    return Routines(game.library, game.closer, MusicPlayer(game.library, desktop, media.sessions))
+
+
 @pytest.fixture
 def reading():
     """What the performance check finds. Tests change it."""
@@ -364,7 +394,7 @@ def background(app, fake_voice, monkeypatch):
 
 
 @pytest.fixture
-def window(app, ollama, tools, voice, background, game, tmp_path, capfd):
+def window(app, ollama, tools, voice, background, game, routines, tmp_path, capfd):
     from config.settings import Settings, SettingsStore
     from interface.main_window import MainWindow
     from interface.status_ring import AIState
@@ -372,7 +402,7 @@ def window(app, ollama, tools, voice, background, game, tmp_path, capfd):
 
     store = SettingsStore(tmp_path / "settings.json")
     store.save(Settings(host=ollama.host))
-    window = MainWindow(store, tools, voice, background, game)
+    window = MainWindow(store, tools, voice, background, game, routines)
     window.show()
     wait_for(app, lambda: window.ring.state is AIState.READY)
     yield window

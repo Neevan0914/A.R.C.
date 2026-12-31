@@ -16,6 +16,7 @@ log = logging.getLogger(__name__)
 DEFAULT_MODEL = "qwen3.5:4b"
 DEFAULT_HOST = "http://127.0.0.1:11434"
 CONTEXT_SIZES = (4096, 8192, 16384, 32768)
+MAX_ROUTINES = 50
 SPEAK_CHOICES = ("voice", "always", "never")  # "voice": when spoken to
 
 
@@ -51,6 +52,40 @@ def normalize_host(value: str) -> str:
     return f"{parts.scheme}://{host}:{port or 11434}"
 
 
+def _names(value: object, longest: int = 200) -> list[str]:
+    """The usable texts of an untrusted list, each once."""
+    items = value[:50] if isinstance(value, list) else []
+    texts = [i.strip() for i in items if isinstance(i, str) and 0 < len(i.strip()) <= longest]
+    return list(dict.fromkeys(texts))
+
+
+def _programs(value: object) -> list[str]:
+    return [
+        name.casefold() for name in _names(value)
+        if re.fullmatch(r"[^\\/:*?\"<>|]{1,100}\.exe", name, re.I)
+    ]
+
+
+@dataclass
+class Routine:
+    """Something the user named, such as "Homework mode", and what it does."""
+
+    name: str
+    apps: list[str] = field(default_factory=list)  # names from the Start menu, Steam or Epic
+    sites: list[str] = field(default_factory=list)
+    music: str = ""  # the app that plays it
+    close: list[str] = field(default_factory=list)  # programs such as chrome.exe
+
+    @classmethod
+    def from_dict(cls, data: object) -> "Routine | None":
+        if not isinstance(data, dict) or not (name := _names([data.get("name")], 40)):
+            return None
+        return cls(
+            name[0], _names(data.get("apps")), _names(data.get("sites"), 500),
+            "".join(_names([data.get("music")])), _programs(data.get("close")),
+        )
+
+
 @dataclass
 class Settings:
     model: str = DEFAULT_MODEL
@@ -63,6 +98,7 @@ class Settings:
     clip_when_closed: bool = False
     game: str = ""  # the name of the game that game mode opens
     game_close: list[str] = field(default_factory=list)  # programs such as chrome.exe
+    routines: list[Routine] = field(default_factory=list)
 
     @classmethod
     def from_dict(cls, data: object) -> "Settings":
@@ -88,11 +124,10 @@ class Settings:
             settings.speak_replies = data["speak_replies"]
         if isinstance(data.get("game"), str):
             settings.game = data["game"].strip()[:200]
-        if isinstance(data.get("game_close"), list):
-            settings.game_close = [
-                name.casefold() for name in data["game_close"][:50]
-                if isinstance(name, str) and re.fullmatch(r"[^\\/:*?\"<>|]{1,100}\.exe", name, re.I)
-            ]
+        settings.game_close = _programs(data.get("game_close"))
+        if isinstance(data.get("routines"), list):
+            found = (Routine.from_dict(item) for item in data["routines"][:MAX_ROUTINES])
+            settings.routines = [routine for routine in found if routine]
         return settings
 
 
