@@ -34,6 +34,7 @@ class FakeOllama:
         # Tool calls to make, one list per request, before giving the normal reply.
         self.tool_rounds: list[list[tuple[str, dict]]] = []
         self.requests: list[dict] = []
+        self.about = {"capabilities": ["completion", "vision", "tools", "thinking"]}
         self.unloaded: list[tuple] = []
         self.loaded: dict[str, int] = {}  # models in memory, and their size
         self.unloads = True  # whether asking to unload a model works
@@ -66,6 +67,10 @@ class FakeOllama:
                     if body["keep_alive"] == 0 and "prompt" not in body and fake.unloads:
                         fake.loaded.pop(body["model"], None)
                     self.send_json(200, {"done": True, "done_reason": "unload"})
+                    return
+                if self.path == "/api/show":
+                    known = body["model"] in fake.models
+                    self.send_json(*(200, fake.about) if known else (404, {"error": "not found"}))
                     return
                 fake.requests.append(body)
                 if body["think"] and not fake.supports_thinking:
@@ -447,8 +452,36 @@ def background(app, fake_voice, monkeypatch):
     )
 
 
+class FakeScreen:
+    """A screen with one window on it. Each pixel tells where it is."""
+
+    def __init__(self):
+        from computer.screen import View
+
+        self.now = View((0, 0, 1920, 1200), "Error", "game.exe", (100, 200, 500, 400))
+        self.colour = 0xFFFFFF
+        self.grabbed = []
+
+    def view(self):
+        return self.now
+
+    def grab(self, box):
+        from PySide6.QtGui import QImage
+
+        self.grabbed.append(box)
+        image = QImage(box[2] - box[0], box[3] - box[1], QImage.Format.Format_RGB32)
+        image.fill(self.colour)
+        return image
+
+
 @pytest.fixture
-def window(app, ollama, tools, voice, background, game, routines, sky, tmp_path, capfd):
+def screen():
+    return FakeScreen()
+
+
+@pytest.fixture
+def window(app, ollama, tools, voice, background, game, routines, sky, screen, tmp_path, capfd):
+    from computer.screen import Camera
     from computer.weather import Weather
     from config.settings import Settings, SettingsStore
     from interface.main_window import MainWindow
@@ -458,7 +491,8 @@ def window(app, ollama, tools, voice, background, game, routines, sky, tmp_path,
     store = SettingsStore(tmp_path / "settings.json")
     store.save(Settings(host=ollama.host))
     window = MainWindow(
-        store, tools, voice, background, game, routines, weather=Weather(sky.transport)
+        store, tools, voice, background, game, routines, weather=Weather(sky.transport),
+        camera=Camera(screen).take,
     )
     window.show()
     wait_for(app, lambda: window.ring.state is AIState.READY)

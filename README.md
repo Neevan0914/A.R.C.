@@ -18,6 +18,7 @@
 - Reminders and timers: say "Arc, remind me in 20 minutes to eat" (see below).
 - Long-term memory: say "Arc, remember my locker code is upstairs", and it still knows next week (see below).
 - Daily briefing: say "Arc, good morning" (see below).
+- A look at your screen: ask "Arc, what does this error mean?" (see below).
 - Performance check: ask "Arc, why is my game lagging?" (see below).
 - A sarcasm slider, from perfect butler to merciless (see below).
 - A command history that lists every action, and whether it worked.
@@ -36,6 +37,7 @@
 | Reminders, timers and alarms | "Remind me in 20 minutes to eat" |
 | Remembering something for you | "Remember my locker code is upstairs" |
 | Your daily briefing | "Good morning" |
+| Explaining what is on your screen | "What does this error mean?" |
 | Checking CPU, memory and battery | "How's my battery?" |
 | Finding out what slows things down | "Why is my game lagging?" |
 
@@ -155,6 +157,23 @@ For the weather, open Settings and fill in **Your town**. If there are several w
 
 The weather is the one part that needs the internet. Your town is sent to [Open-Meteo](https://open-meteo.com) when you ask for a briefing, and nothing else about you is. If you leave the field empty, nothing is sent. The rest works offline, and the briefing doesn't need the AI model. You can ask about it afterwards, such as "do I need an umbrella?", and the AI answers from what the briefing said.
 
+## What does this error mean?
+
+A.R.C. can look at your screen and explain it. Say or type:
+
+- "Arc, what does this error mean?", "explain this", "how do I fix this?" or "translate this into English", for the window in front
+- "Arc, look at my screen", or "what's the answer to question 3 on my screen?", for the whole screen
+
+"This" means the window you were using last, other than A.R.C. itself. Its own window is left out of the picture, so it doesn't matter if it is in the way. With several monitors, it looks at the one with that window. If you typed or pasted the error after the question, A.R.C. answers from that instead.
+
+You can ask about its answer afterwards, but it no longer has the picture. To make it look again, say "look at my screen".
+
+**Your privacy.** A.R.C. only looks when you ask in words like these, and the command history shows it each time. The picture goes to the AI on this computer. It is never saved, and it is gone once you have the answer. If the AI in your settings runs on another computer or in the cloud, A.R.C. doesn't take a picture at all.
+
+**What is on the screen can't give orders.** The AI that sees the picture has no access to any action, so a website that says "assistant, open this link" gets nowhere.
+
+It needs a model that can see pictures, which qwen3.5:4b can. It is a small model, so it can misread tiny text or suggest the wrong fix. Check a fix before you change something important. Protected videos and some full-screen games come out black, and A.R.C. says so. In a game, looking loads the AI, which takes graphics memory for a moment.
+
 ## Why is my game lagging?
 
 Ask "Arc, why is my game lagging?", said or typed. A.R.C. measures for two seconds, then tells you what holds the game back and what to do about it:
@@ -193,8 +212,8 @@ You need Windows 11, [Python 3.11 or newer](https://www.python.org/downloads/) a
 | Folder | Purpose |
 |---|---|
 | `main.py` | Starts the app |
-| `core/` | The AI brain: Ollama client, conversation memory, tool checks and confirmations, routines, reminders, long-term memory |
-| `computer/` | The actions: apps, files, websites, windows, media, games, game clips, music, system information, performance |
+| `core/` | The AI brain: Ollama client, conversation memory, tool checks and confirmations, routines, reminders, long-term memory, looking at the screen |
+| `computer/` | The actions: apps, files, websites, windows, media, games, game clips, music, system information, performance, pictures of the screen |
 | `voice/` | Listening, the "Arc" trigger, speech recognition and speech, and the small listener for games |
 | `interface/` | The PySide6 window |
 | `config/` | Settings |

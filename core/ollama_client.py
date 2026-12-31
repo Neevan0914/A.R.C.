@@ -64,6 +64,19 @@ class OllamaClient:
         except (ValueError, KeyError, TypeError, AttributeError) as exc:
             raise OllamaError(f"The server at {self.host} is not Ollama.") from exc
 
+    async def about(self, model: str) -> dict:
+        """What Ollama knows about a model, such as whether it can see pictures."""
+        try:
+            response = await self._http.post("/api/show", json={"model": model})
+            if response.status_code != 200:
+                raise self._error_from(model, response.status_code, response.content)
+            about = response.json()
+        except httpx.HTTPError as exc:
+            raise self._unavailable() from exc
+        except ValueError as exc:
+            raise OllamaError("Ollama sent a reply that could not be read.") from exc
+        return about if isinstance(about, dict) else {}
+
     async def unload(self, model: str, seconds: float = 8.0) -> int | None:
         """Free the memory the model uses now, instead of after ten minutes.
 

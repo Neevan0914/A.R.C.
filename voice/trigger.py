@@ -53,6 +53,10 @@ _ACTION = re.compile(
 _QUESTION = re.compile(
     r"(?:what|who|how|when|where|why)(?:['’]s|\s+(?:is|are|time|much|many|long|do))\b"
     r"|do you remember\b"
+    # The screen: "what does this error mean?", "explain this" and "look at my screen".
+    r"|what does (?:this|that|the)\b|what am i (?:looking|seeing)\b"
+    r"|(?:explain|read|translate|summari[sz]e|describe|solve|look at|help(?: me)? with)"
+    r" (?:this|these|my screen|the screen)\b"
     r"|(?:good )?morning[.!]*$|(?:brief me|(?:(?:my|the) )?(?:daily |morning )?briefing)\b", re.I,
 )
 

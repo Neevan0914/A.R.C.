@@ -8,6 +8,7 @@ from contextlib import aclosing
 
 from PySide6.QtCore import QObject, Signal
 
+from computer.screen import TakePicture
 from computer.system_info import SystemMonitor
 from computer.weather import Weather
 from config.settings import Settings
@@ -46,6 +47,7 @@ class AssistantBridge(QObject):
     def __init__(
         self, settings: Settings, tools: list[Tool], game: GameMode, routines: Routines,
         reminders: Reminders, weather: Weather, memories: Memories,
+        camera: TakePicture | None = None,
     ) -> None:
         super().__init__()
         self._runner = AsyncRunner()
@@ -56,7 +58,7 @@ class AssistantBridge(QObject):
             ),
         ])
         self._assistant = Assistant(
-            settings, self._toolbox, game, routines, reminders, memories
+            settings, self._toolbox, game, routines, reminders, memories, camera
         )
         self._game = game
         self._task: asyncio.Task | None = None
