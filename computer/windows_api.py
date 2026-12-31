@@ -8,6 +8,8 @@ import sys
 import time
 from dataclasses import dataclass
 
+import psutil
+
 from core.tools import ToolError
 
 MEDIA_KEYS = {
@@ -30,6 +32,7 @@ _SHORTCUT_BREAKERS = (0xA0, 0xA1, 0xA2, 0xA3, 0x5B, 0x5C)  # Shift, Ctrl and Win
 class Window:
     handle: int
     title: str
+    process: int = 0
 
 
 if sys.platform == "win32":
@@ -94,11 +97,25 @@ class WindowsDesktop:
                 buffer = ctypes.create_unicode_buffer(length + 1)
                 _user32.GetWindowTextW(handle, buffer, length + 1)
                 if process.value != os.getpid() and buffer.value != "Program Manager":
-                    found.append(Window(handle, buffer.value))
+                    found.append(Window(handle, buffer.value, process.value))
             return True
 
         _user32.EnumWindows(_EnumProc(visit), 0)
         return found
+
+    @staticmethod
+    def program(window: Window) -> str:
+        """The program that owns the window, such as chrome.exe, or "" if unknown."""
+        try:
+            return psutil.Process(window.process).name().casefold()
+        except psutil.Error:
+            return ""
+
+    @staticmethod
+    def running(programs: list[str]) -> set[str]:
+        """Which of these programs are running, also without a window."""
+        names = {(p.info["name"] or "").casefold() for p in psutil.process_iter(["name"])}
+        return names & set(programs)
 
     @staticmethod
     def _cloaked(handle) -> bool:

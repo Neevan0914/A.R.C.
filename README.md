@@ -12,6 +12,7 @@
 - Computer control, by asking in your own words (see below).
 - Voice: talk to A.R.C., and it answers aloud (see below).
 - Game clips: say "Arc, clip that" to keep the last seconds of a game (see below).
+- Game mode: say "Arc, game time" to clear the way and start your game (see below).
 - A command history that lists every action, and whether it worked.
 - An animated ring that shows what the AI is really doing: for example processing, thinking, acting or responding.
 - Settings for the model, your name, conversation memory, thinking and the Ollama address.
@@ -27,7 +28,7 @@
 | Controlling media and volume | "Pause the music" |
 | Checking CPU, memory and battery | "How's my battery?" |
 
-**Safety.** The AI can only pick from this fixed list. Text it writes is never run as code or as a command. Three things need three separate confirmations: closing a window, opening a file that could run a program, and opening a system tool such as PowerShell or the Registry Editor. A confirmation that isn't answered within a minute counts as a no. A.R.C. can't delete or change files.
+**Safety.** The AI can only pick from this fixed list. Text it writes is never run as code or as a command. Three things need three separate confirmations: closing a window or the apps you picked for game mode, opening a file that could run a program, and opening a system tool such as PowerShell or the Registry Editor. A confirmation that isn't answered within a minute counts as a no. A.R.C. can't delete or change files.
 
 ## Talking to A.R.C.
 
@@ -38,6 +39,20 @@
 In Settings you can have it always listen for "Arc" (off by default), and choose when replies are spoken. While always listening, you can also say "Arc, stop". With loud speakers, interrupting by voice works better with headphones.
 
 Your speech is processed on your computer and is never sent anywhere or saved. The speech models use the processor, so the graphics card stays free for the AI model. They take about 1 GB of memory once you first use voice. Sensitive actions always need clicks to confirm, never just your voice.
+
+## Game mode
+
+Open Settings, pick your game under **Game mode opens**, and tick the apps to close under **Game mode closes**. The list shows what is open at that moment. Games installed with Steam or Epic are listed first, then everything in your Start menu.
+
+Then say or type "Arc, game time". A.R.C.:
+
+1. closes the apps you ticked, after three confirmations, the same way their X buttons do, so they can still ask about unsaved work,
+2. unloads the AI model from memory,
+3. starts the game and gets out of the way. With **Listen for clips when I close A.R.C.** on, it also unloads the speech models and only listens for "Arc, clip that".
+
+It tells you what really happened, for example when an app keeps running in the background. For another game, say "Arc, game time with Minecraft".
+
+You can still open A.R.C. and ask it something while you play. The AI then loads for that answer and is unloaded again 30 seconds later. "Arc, game over", said or typed in the open window, ends game mode.
 
 ## Game clips
 
@@ -64,7 +79,7 @@ You need Windows 11, [Python 3.11 or newer](https://www.python.org/downloads/) a
 |---|---|
 | `main.py` | Starts the app |
 | `core/` | The AI brain: Ollama client, conversation memory, tool checks and confirmations |
-| `computer/` | The actions: apps, files, websites, windows, media, game clips, system information |
+| `computer/` | The actions: apps, files, websites, windows, media, games, game clips, system information |
 | `voice/` | Listening, the "Arc" trigger, speech recognition and speech, and the small listener for games |
 | `interface/` | The PySide6 window |
 | `config/` | Settings |

@@ -10,6 +10,7 @@ from PySide6.QtCore import QObject, Signal
 
 from config.settings import Settings
 from core.assistant import Assistant
+from core.game_mode import GameMode
 from core.ollama_client import OllamaError
 from core.tools import ConfirmRequest, Tool, ToolBox, ToolEvent
 from utils.async_runner import AsyncRunner
@@ -34,12 +35,14 @@ class AssistantBridge(QObject):
     finished = Signal(int, object)  # the final ChatChunk
     stopped = Signal(int)
     failed = Signal(int, str)
+    game_choices = Signal(list, list, list)  # games, other apps, open programs
 
-    def __init__(self, settings: Settings, tools: list[Tool]) -> None:
+    def __init__(self, settings: Settings, tools: list[Tool], game: GameMode) -> None:
         super().__init__()
         self._runner = AsyncRunner()
         self._toolbox = ToolBox(tools)
-        self._assistant = Assistant(settings, self._toolbox)
+        self._assistant = Assistant(settings, self._toolbox, game)
+        self._game = game
         self._task: asyncio.Task | None = None
         # Starting, stopping and clearing happen strictly one after another.
         self._lock = asyncio.Lock()
@@ -49,6 +52,9 @@ class AssistantBridge(QObject):
 
     def refresh_models(self) -> None:
         self._runner.submit(self._refresh_models())
+
+    def list_game_choices(self) -> None:
+        self._runner.submit(self._list_game_choices())
 
     def ask(self, text: str, model: str) -> int:
         self._next_id += 1
@@ -92,6 +98,13 @@ class AssistantBridge(QObject):
         except Exception:
             log.exception("Listing models failed")
             self.connection_failed.emit("Something went wrong while contacting Ollama.")
+
+    async def _list_game_choices(self) -> None:
+        try:
+            self.game_choices.emit(*await asyncio.to_thread(self._game.choices))
+        except Exception:
+            log.exception("Listing games failed")
+            self.game_choices.emit([], [], [])
 
     async def _start(self, request_id: int, text: str, model: str) -> None:
         async with self._lock:

@@ -14,7 +14,7 @@ _PAUSE = r"[\s,.!?:;–—-]*"
 _CLEAR = re.compile(
     _START + r"(?:a\.\s?r\.\s?c\b\.?"
     r"|(?:arc|ark|arck|orc|ork|orck|orke|awk|auk|ock)(?!['’\-\w])"
-    r"|arc(?=(?:open|close|clip|turn|play|what)\b)"  # sometimes written as one word
+    r"|arc(?=(?:open|close|clip|game|turn|play|what)\b)"  # sometimes written as one word
     r"|(?:arch|art)(?=\s*[,.!?:]))" + _PAUSE,
     re.IGNORECASE,
 )
@@ -36,7 +36,7 @@ _REPEATED = re.compile(r"\b(?:(?:arcade|arc)[\s.,!?]+)+(?=arc\b)", re.IGNORECASE
 
 _ACTION = re.compile(
     r"(?:please\s+|can you\s+|could you\s+)?"
-    r"(?:open|close|clip|play|pause|resume|turn|search|find|look up|mute|unmute|skip|snap|minimi[sz]e"
+    r"(?:open|close|clip|game|play|pause|resume|turn|search|find|look up|mute|unmute|skip|snap|minimi[sz]e"
     r"|maximi[sz]e|restore|show|switch|set|stop|start|launch|go to|bring|move|next|previous|tell me"
     r"|volume)(?:s|ed|ped)?\b",
     re.IGNORECASE,
