@@ -215,7 +215,7 @@ class FakeVoice:
         return [block] if self.heard else []
 
     # Recognizer
-    def transcribe(self, samples):
+    def transcribe(self, samples, lean=3.0):
         return self.heard.pop(0)
 
     # Synthesizer

@@ -39,6 +39,10 @@ def main() -> int:
     log = logging.getLogger("arc")
     set_taskbar_identity()
     app = create_app(sys.argv)
+    if "--self-test" in sys.argv:
+        from utils.self_test import run
+
+        return run()
     instance = SingleInstance(app_data_dir())
     if not instance.is_first():
         log.info("A.R.C. is already running, so that window was shown")

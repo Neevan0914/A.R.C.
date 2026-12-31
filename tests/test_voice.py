@@ -32,10 +32,37 @@ from voice.trigger import find_command
     ("Architecture is fun", None),
     ("Arctic foxes are white", None),
     ("Art is hard", None),
+    ("Orc, turn it up", "turn it up"),
+    ("Arcopen Spotify", "open Spotify"),
+    ("Arcade Arcade Arc.", ""),
+    ("Or open Spotify", None),
     ("", None),
 ])
 def test_trigger(heard, command):
     assert find_command(heard) == command
+
+
+@pytest.mark.parametrize(("heard", "command"), [
+    ("Or open Spotify.", "open Spotify."),
+    ("Oak, what time is it?", "what time is it?"),
+    ("Or.", ""),
+    ("Open Spotify.", None),
+    ("Orange juice", None),
+])
+def test_close_words_count_after_the_mic_button(heard, command):
+    assert find_command(heard, expected=True) == command
+
+
+@pytest.mark.parametrize(("heard", "second_listen", "command"), [
+    ("Or open Spotify.", True, "open Spotify."),
+    ("Or open Spotify.", False, None),
+    ("Oak, what's my battery?", True, "what's my battery?"),
+    ("Or we could go later.", True, None),  # no request follows
+    ("Mark said he is late.", True, None),
+    ("Or.", True, None),
+])
+def test_close_words_need_a_second_listen_when_always_on(heard, second_listen, command):
+    assert find_command(heard, check=lambda lean: second_listen) == command
 
 
 def spoken(text, size=3):
@@ -95,7 +122,7 @@ class FakeEars:
     def feed(self, block):
         return [block] if block[0] > 0 else []
 
-    def transcribe(self, samples):
+    def transcribe(self, samples, lean=3.0):
         return self.phrases[int(samples[0]) - 1]
 
 
@@ -265,6 +292,41 @@ def test_speech_libraries_load():
     options = sherpa_onnx.GenerationConfig()
     options.extra["lang"] = "en"
     assert sherpa_onnx.OfflineRecognizer and sounddevice.InputStream
+
+
+def test_sound_from_just_before_speech_is_kept(monkeypatch):
+    """The detector notices speech late, which used to cut off "Arc"."""
+    import sherpa_onnx
+
+    from voice.engines import SileroDetector
+
+    class LateDetector:
+        def __init__(self, *_, **__):
+            self.found = []
+
+        def accept_waveform(self, block):
+            if block[0] == 99:  # reports blocks 40 to 98
+                samples = np.repeat(np.arange(40, 99), MIC_BLOCK)
+                self.found = [type("Segment", (), {"start": 40 * MIC_BLOCK, "samples": samples})]
+
+        def empty(self):
+            return not self.found
+
+        @property
+        def front(self):
+            return self.found[0]
+
+        def pop(self):
+            self.found.pop()
+
+    monkeypatch.setattr(sherpa_onnx, "VoiceActivityDetector", LateDetector)
+    detector = SileroDetector("unused.onnx")
+    heard = [u for i in range(100)
+             for u in detector.feed(np.full(MIC_BLOCK, i, dtype=np.float32))]
+    assert len(heard) == 1
+    assert heard[0][-1] == 98
+    assert len(heard[0]) == 59 * MIC_BLOCK + detector.LEAD
+    assert np.all(np.diff(heard[0]) >= 0)
 
 
 @pytest.mark.skipif("not __import__('voice.model_store', fromlist=['x']).models_dir().is_dir()",

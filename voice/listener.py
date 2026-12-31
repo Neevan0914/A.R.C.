@@ -33,7 +33,8 @@ class SpeechDetector(Protocol):
 
 
 class Recognizer(Protocol):
-    def transcribe(self, samples: np.ndarray) -> str: ...
+    def transcribe(self, samples: np.ndarray, lean: float = ...) -> str:
+        """`lean` is how much to favour hearing "Arc"."""
 
 
 class Mode(Enum):
@@ -129,7 +130,12 @@ class Listener:
                 text = self._recognizer.transcribe(samples).strip()
                 if stop.is_set() or not text:
                     continue
-                command = find_command(text)
+                command = find_command(
+                    text, expected=mode is Mode.ONCE,
+                    check=lambda lean: find_command(
+                        self._recognizer.transcribe(samples, lean)
+                    ) is not None,
+                )
                 if command is None and time.monotonic() < triggered_until:
                     command = text
                 if command:

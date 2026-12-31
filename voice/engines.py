@@ -17,23 +17,46 @@ from voice.speaker import Synthesizer
 
 
 class SileroDetector:
+    """Finds where speech starts and ends.
+
+    The model notices speech a moment late, which cuts off a short first word such
+    as "Arc". So every utterance also gets the sound from just before it.
+    """
+
+    LEAD = MIC_RATE * 6 // 10
+
     def __init__(self, model: Path) -> None:
         import sherpa_onnx
 
         config = sherpa_onnx.VadModelConfig(
             silero_vad=sherpa_onnx.SileroVadModelConfig(
-                model=str(model), threshold=0.5, min_silence_duration=0.6,
-                min_speech_duration=0.2, window_size=MIC_BLOCK, max_speech_duration=20,
+                model=str(model), threshold=0.35, min_silence_duration=0.6,
+                min_speech_duration=0.1, window_size=MIC_BLOCK, max_speech_duration=20,
             ),
             sample_rate=MIC_RATE,
         )
         self._vad = sherpa_onnx.VoiceActivityDetector(config, buffer_size_in_seconds=60)
+        self._clear()
+
+    def _clear(self) -> None:
+        self._recent = np.zeros(0, dtype=np.float32)  # enough for the longest utterance
+        self._heard = 0  # samples so far, up to the end of _recent
+        self._last_end = 0
 
     def feed(self, block: np.ndarray) -> list[np.ndarray]:
         self._vad.accept_waveform(block)
+        self._recent = np.concatenate([self._recent, block])[-30 * MIC_RATE:]
+        self._heard += len(block)
         utterances = []
         while not self._vad.empty():
-            utterances.append(np.array(self._vad.front.samples, dtype=np.float32))
+            samples = np.array(self._vad.front.samples, dtype=np.float32)
+            start = self._vad.front.start
+            oldest = self._heard - len(self._recent)
+            # Never reaches back into the utterance before this one.
+            lead = max(start - self.LEAD, self._last_end, oldest)
+            before = self._recent[lead - oldest:max(start - oldest, 0)]
+            utterances.append(np.concatenate([before, samples]))
+            self._last_end = start + len(samples)
             self._vad.pop()
         return utterances
 
@@ -45,12 +68,27 @@ class SileroDetector:
         self._vad.reset()
         while not self._vad.empty():
             self._vad.pop()
+        self._clear()
 
 
 class ParakeetRecognizer:
+    """Speech to text that leans towards hearing "Arc", which is otherwise often
+    written as "Ark", "Art" or "or"."""
+
+    LEAN = 3.0  # more than this turns ordinary words into "Arc"
+
     def __init__(self, folder: Path) -> None:
         import sherpa_onnx
 
+        # Biasing needs the word pieces with a rank, which the model doesn't come with.
+        pieces = (folder / "tokens.txt").read_text(encoding="utf-8").splitlines()
+        vocabulary = folder / "pieces.vocab"
+        vocabulary.write_text(
+            "".join(f"{line.split()[0]}\t{-i}\n" for i, line in enumerate(pieces)),
+            encoding="utf-8", newline="\n",
+        )
+        words = folder / "words.txt"
+        words.write_text("Arc\n", encoding="utf-8", newline="\n")
         self._recognizer = sherpa_onnx.OfflineRecognizer.from_transducer(
             encoder=str(folder / "encoder.int8.onnx"),
             decoder=str(folder / "decoder.int8.onnx"),
@@ -58,10 +96,15 @@ class ParakeetRecognizer:
             tokens=str(folder / "tokens.txt"),
             num_threads=4,
             model_type="nemo_transducer",
+            decoding_method="modified_beam_search",
+            hotwords_file=str(words),
+            hotwords_score=self.LEAN,
+            modeling_unit="bpe",
+            bpe_vocab=str(vocabulary),
         )
 
-    def transcribe(self, samples: np.ndarray) -> str:
-        stream = self._recognizer.create_stream()
+    def transcribe(self, samples: np.ndarray, lean: float = LEAN) -> str:
+        stream = self._recognizer.create_stream(hotwords=f"Arc :{lean}")
         # A little silence keeps the first and last words from being cut off.
         quiet = np.zeros(MIC_RATE // 4, dtype=np.float32)
         stream.accept_waveform(MIC_RATE, np.concatenate([quiet, samples, quiet]))
