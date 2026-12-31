@@ -103,6 +103,10 @@ class ToolBox:
         self._tools = {tool.name: tool for tool in tools}
         self._ids = itertools.count(1)
 
+    def new_id(self) -> int:
+        """For an action that the history lists, but that isn't a tool."""
+        return next(self._ids)
+
     def schemas(self) -> list[dict]:
         return [tool.schema() for tool in self._tools.values() if tool.for_ai]
 
@@ -113,7 +117,7 @@ class ToolBox:
 
         The AI only ever sends names. A Tool comes from A.R.C.'s own code.
         """
-        event_id = next(self._ids)
+        event_id = self.new_id()
         title = "Unknown action"
 
         def report(status: ToolStatus, detail: str = "") -> None:

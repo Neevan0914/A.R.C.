@@ -69,6 +69,9 @@ class AssistantBridge(QObject):
         self._question: ConfirmRequest | None = None
         self._answer: asyncio.Future[bool] | None = None
 
+    def new_action_id(self) -> int:
+        return self._toolbox.new_id()
+
     def refresh_models(self) -> None:
         self._runner.submit(self._refresh_models())
 

@@ -21,6 +21,7 @@ from utils.async_runner import AsyncRunner
 from utils.memory import release_unused_memory
 from voice import clip_lines
 from voice.audio import AudioError, Microphone, Player
+from voice.dictation import Start
 from voice.engines import Engines, load_engines
 from voice.listener import Listener, ListenerEvents, Mode
 from voice.model_store import ModelError, ModelStore
@@ -37,10 +38,12 @@ class MicState(Enum):
     ONCE = "Listening"
     ALWAYS = "Listening for “Arc”"
     LEARNING = "Learning “Arc”"
+    DICTATING = "Typing what you say"
 
 
 _STATES = {
     Mode.ONCE: MicState.ONCE, Mode.ALWAYS: MicState.ALWAYS, Mode.LEARN: MicState.LEARNING,
+    Mode.DICTATE: MicState.DICTATING,
 }
 
 
@@ -54,6 +57,8 @@ class VoiceController(QObject):
     hearing = Signal(bool)
     triggered = Signal()
     command = Signal(str)
+    dictation_started = Signal(object)  # Start; ends when mic changes
+    dictated = Signal(str)  # words to type
     ignored = Signal(str)  # only after the mic button, never when always listening
     speaking = Signal(bool)
     failed = Signal(str)
@@ -65,6 +70,7 @@ class VoiceController(QObject):
 
     _engines_loaded = Signal(object)  # Engines, or None when loading failed
     _listener_stopped = Signal(object, str)
+    _dictation_heard = Signal(object, object)
 
     def __init__(
         self, store: ModelStore | None = None,
@@ -94,6 +100,7 @@ class VoiceController(QObject):
         self._run: object | None = None
         self._engines_loaded.connect(self._on_engines)
         self._listener_stopped.connect(self._on_listener_stopped)
+        self._dictation_heard.connect(self._on_dictation_heard)
 
     @property
     def mic(self) -> MicState:
@@ -104,7 +111,7 @@ class VoiceController(QObject):
     def press_mic(self) -> None:
         """The mic button: listen for one command, or cancel that."""
         self.interrupt()
-        if self._mic in (MicState.ONCE, MicState.PREPARING, MicState.LEARNING):
+        if self._mic not in (MicState.OFF, MicState.ALWAYS):
             self._pending.clear()
             self._stop_listening()
         else:
@@ -118,6 +125,24 @@ class VoiceController(QObject):
     def cancel_lesson(self) -> None:
         if self._mic is MicState.LEARNING:
             self._stop_listening()
+
+    def dictate(self, start: Start) -> None:
+        """Take everything that is said as text, until "Arc, stop" or a long silence."""
+        def begin() -> None:
+            self._listen(Mode.DICTATE)
+            self.dictation_started.emit(start)
+
+        self.interrupt()
+        self._when_ready(begin)
+
+    def stop_dictation(self) -> None:
+        if self._mic is MicState.DICTATING:
+            self._stop_listening()
+
+    def _on_dictation_heard(self, run: object, start: Start) -> None:
+        if run is not None and run is self._run:
+            self._set_mic(MicState.DICTATING)
+            self.dictation_started.emit(start)
 
     @property
     def is_taught(self) -> bool:
@@ -185,6 +210,7 @@ class VoiceController(QObject):
 
     def begin_reply(self) -> None:
         self.cancel_lesson()  # or it would hear A.R.C. itself
+        self.stop_dictation()
         self._sentences = SentenceStream()
 
     def feed(self, text: str) -> None:
@@ -380,6 +406,8 @@ class VoiceController(QObject):
                 ignored=self._on_ignored,
                 stopped=lambda error: self._listener_stopped.emit(self._run, error),
                 taken=self.lesson_progress.emit,
+                dictate=self._on_dictate,
+                dictated=self.dictated.emit,
             ),
             self._microphone, self._taught.load(),
         )
@@ -389,12 +417,18 @@ class VoiceController(QObject):
             self._set_mic(MicState.OFF)
             self._resume()
 
-    # These two run on the listening thread. Signals carry them to the interface.
+    # These three run on the listening thread. Signals carry them to the interface.
 
     def _on_command(self, text: str) -> None:
         if self._is_echo(text) and self._mic is MicState.ALWAYS:
             return
         self.command.emit(text)
+
+    def _on_dictate(self, start: Start) -> bool:
+        if self._is_echo(start.said) and self._mic is MicState.ALWAYS:
+            return False
+        self._dictation_heard.emit(self._run, start)
+        return True
 
     def _on_ignored(self, text: str) -> None:
         if self._mic is MicState.ONCE:

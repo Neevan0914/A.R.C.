@@ -6,6 +6,7 @@ import ctypes
 import os
 import sys
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 
 import psutil
@@ -25,6 +26,9 @@ _SHOW = {"minimize": 6, "maximize": 3, "restore": 9}
 _WM_CLOSE = 0x0010
 _KEY_EXTENDED, _KEY_UP = 1, 2
 _VK_MENU, _VK_F10 = 0x12, 0x79
+_KEY_UNICODE = 4
+_MODIFIERS = (0x10, 0x11, 0x12, 0x5B, 0x5C)  # Shift, Ctrl, Alt and Windows
+_CHUNK = 200  # characters that are typed at once
 _SHORTCUT_BREAKERS = (0xA0, 0xA1, 0xA2, 0xA3, 0x5B, 0x5C)  # Shift, Ctrl and Windows
 
 
@@ -40,6 +44,7 @@ if sys.platform == "win32":
 
     _user32 = ctypes.WinDLL("user32", use_last_error=True)
     _dwmapi = ctypes.WinDLL("dwmapi")
+    _kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
     _EnumProc = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
 
     class _MonitorInfo(ctypes.Structure):
@@ -50,6 +55,36 @@ if sys.platform == "win32":
             ("dwFlags", wintypes.DWORD),
         ]
 
+    class _KeyInput(ctypes.Structure):
+        _fields_ = [
+            ("wVk", wintypes.WORD),
+            ("wScan", wintypes.WORD),
+            ("dwFlags", wintypes.DWORD),
+            ("time", wintypes.DWORD),
+            ("dwExtraInfo", ctypes.c_size_t),
+        ]
+
+    class _MouseInput(ctypes.Structure):  # unused, but it sets the size of _Input
+        _fields_ = [
+            ("dx", wintypes.LONG),
+            ("dy", wintypes.LONG),
+            ("mouseData", wintypes.DWORD),
+            ("dwFlags", wintypes.DWORD),
+            ("time", wintypes.DWORD),
+            ("dwExtraInfo", ctypes.c_size_t),
+        ]
+
+    class _InputUnion(ctypes.Union):
+        _fields_ = [("ki", _KeyInput), ("mi", _MouseInput)]
+
+    class _Input(ctypes.Structure):
+        _fields_ = [("type", wintypes.DWORD), ("u", _InputUnion)]
+
+    _user32.SendInput.argtypes = [wintypes.UINT, ctypes.POINTER(_Input), ctypes.c_int]
+    _user32.SendInput.restype = wintypes.UINT
+    _kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    _kernel32.OpenProcess.restype = wintypes.HANDLE
+    _kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
     # Handles are 64-bit, so every signature is declared.
     _user32.EnumWindows.argtypes = [_EnumProc, wintypes.LPARAM]
     _user32.IsWindow.argtypes = [wintypes.HWND]
@@ -145,6 +180,60 @@ class WindowsDesktop:
         buffer = ctypes.create_unicode_buffer(200)
         _user32.GetWindowTextW(handle, buffer, 200)
         return path, buffer.value
+
+    @staticmethod
+    def front_window() -> Window | None:
+        """The window that is being used, or None for A.R.C., the desktop and the taskbar.
+
+        As in in_front(), A.R.C.'s own title is never read.
+        """
+        handle, process = _user32.GetForegroundWindow(), wintypes.DWORD()
+        _user32.GetWindowThreadProcessId(handle, ctypes.byref(process))
+        if not process.value or process.value == os.getpid():
+            return None
+        buffer = ctypes.create_unicode_buffer(300)
+        _user32.GetWindowTextW(handle, buffer, 300)
+        if buffer.value in ("", "Program Manager"):
+            return None
+        return Window(handle, buffer.value, process.value)
+
+    def on_screen(self, window: Window) -> bool:
+        """Whether it is still open, and not minimized."""
+        return bool(
+            _user32.IsWindow(window.handle) and _user32.IsWindowVisible(window.handle)
+            and not _user32.IsIconic(window.handle) and not self._cloaked(window.handle)
+        )
+
+    def type_text(self, window: Window, text: str, check: Callable[[], None]) -> None:
+        """Type into the window in front, as if on a keyboard. `check` runs before each
+        part, and raises when it should not go on."""
+        # Windows drops keys for a program with more rights without saying so. Such a
+        # program doesn't let this one look at it either.
+        access = _kernel32.OpenProcess(0x0400, False, window.process)
+        if not access:
+            raise ToolError(
+                "Windows doesn't let me type into that app, because it is protected or runs "
+                "as administrator."
+            )
+        _kernel32.CloseHandle(access)
+        # With Ctrl or Alt held down, letters would be shortcuts.
+        deadline = time.monotonic() + 2
+        while any(_user32.GetAsyncKeyState(key) & 0x8000 for key in _MODIFIERS):
+            if time.monotonic() > deadline:
+                raise ToolError("I didn't type, because Shift, Ctrl, Alt or Windows is held down.")
+            time.sleep(0.02)
+        for start in range(0, len(text), _CHUNK):
+            check()
+            units = text[start:start + _CHUNK].encode("utf-16-le")
+            codes = [int.from_bytes(units[i:i + 2], "little") for i in range(0, len(units), 2)]
+            keys = (_Input * (2 * len(codes)))()
+            for index, key in enumerate(keys):
+                key.type = 1  # keyboard
+                key.u.ki.wScan = codes[index // 2]
+                key.u.ki.dwFlags = _KEY_UNICODE | (_KEY_UP if index % 2 else 0)
+            if _user32.SendInput(len(keys), keys, ctypes.sizeof(_Input)) != len(keys):
+                raise ToolError("Windows did not accept all of the typing.")
+            time.sleep(0.01)
 
     @staticmethod
     def _cloaked(handle) -> bool:
