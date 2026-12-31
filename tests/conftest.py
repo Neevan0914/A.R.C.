@@ -249,3 +249,28 @@ def ollama():
     fake = FakeOllama()
     yield fake
     fake.close()
+
+
+@pytest.fixture(scope="session")
+def app():
+    from main import create_app
+
+    return create_app(["arc"])
+
+
+@pytest.fixture
+def window(app, ollama, tools, voice, tmp_path, capfd):
+    from config.settings import Settings, SettingsStore
+    from interface.main_window import MainWindow
+    from interface.status_ring import AIState
+    from ui_helpers import wait_for
+
+    store = SettingsStore(tmp_path / "settings.json")
+    store.save(Settings(host=ollama.host))
+    window = MainWindow(store, tools, voice)
+    window.show()
+    wait_for(app, lambda: window.ring.state is AIState.READY)
+    yield window
+    window.close()
+    # Qt only prints errors raised while drawing, so look for them here.
+    assert "Error calling Python override" not in capfd.readouterr().err

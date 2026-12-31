@@ -2,7 +2,7 @@ import dataclasses
 
 from interface.status_ring import AIState
 from interface.voice_controller import MicState
-from ui_helpers import app, send, shown, wait_for, window  # noqa: F401
+from ui_helpers import send, shown, wait_for
 from voice.model_store import ModelFile
 
 

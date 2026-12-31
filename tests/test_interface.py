@@ -8,7 +8,7 @@ from PySide6.QtTest import QTest
 from computer.system_info import SystemMonitor, SystemSnapshot
 from config.settings import Settings
 from interface.status_ring import AIState
-from ui_helpers import app, send, shown, wait_for, window  # noqa: F401
+from ui_helpers import send, shown, wait_for
 
 
 def test_chat(app, window, ollama):
