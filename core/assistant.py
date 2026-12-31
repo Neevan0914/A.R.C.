@@ -10,6 +10,7 @@ from config.settings import Settings
 from core.conversation import Conversation, Message
 from core.game_mode import GameMode, find_phrase
 from core.ollama_client import ChatChunk, OllamaClient, OllamaError
+from core.performance import TOOL as PERFORMANCE_TOOL, is_lag_question
 from core.tools import Confirm, Notify, ToolBox
 
 
@@ -158,6 +159,19 @@ class Assistant:
             yield ChatChunk(done=True)
             return
         turn: list[Message] = [{"role": "user", "content": text}]
+        if self.toolbox and is_lag_question(text):
+            # Answered without the AI, which would take memory from the game. It does see
+            # what happened, so that "close it, then" makes sense afterwards.
+            result = await self.toolbox.execute(PERFORMANCE_TOOL, {}, confirm, notify)
+            said = result.removeprefix("FAILED. ")
+            self.conversation.add_turn([
+                *turn, _call(PERFORMANCE_TOOL),
+                {"role": "tool", "tool_name": PERFORMANCE_TOOL, "content": result},
+                {"role": "assistant", "content": said},
+            ])
+            yield ChatChunk(content=said)
+            yield ChatChunk(done=True)
+            return
         said = ""  # text of the round in progress
         try:
             for round_number in range(MAX_TOOL_ROUNDS + 1):

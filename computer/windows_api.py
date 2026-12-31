@@ -62,6 +62,7 @@ if sys.platform == "win32":
     ]
     _user32.ShowWindow.argtypes = [wintypes.HWND, ctypes.c_int]
     _user32.SetForegroundWindow.argtypes = [wintypes.HWND]
+    _user32.GetForegroundWindow.restype = wintypes.HWND
     _user32.PostMessageW.argtypes = [
         wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM,
     ]
@@ -116,6 +117,15 @@ class WindowsDesktop:
         """Which of these programs are running, also without a window."""
         names = {(p.info["name"] or "").casefold() for p in psutil.process_iter(["name"])}
         return names & set(programs)
+
+    @staticmethod
+    def process_in_front() -> int:
+        """The process of the window that is being used, or 0."""
+        process = wintypes.DWORD()
+        _user32.GetWindowThreadProcessId(
+            _user32.GetForegroundWindow(), ctypes.byref(process)
+        )
+        return process.value
 
     @staticmethod
     def _cloaked(handle) -> bool:

@@ -23,14 +23,14 @@ from core.tools import Confirm, Notify, Tool, ToolBox, ToolError, ToolEvent
 CLOSE_SECONDS = 8.0
 EXIT_SECONDS = 3.0
 
-_CALL = r"(?:(?:hey |ok(?:ay)? )?a\.?r\.?c\b[\s,.:!]*)?"
+CALL = r"(?:(?:hey |ok(?:ay)? )?a\.?r\.?c\b[\s,.:!]*)?"
 _START = re.compile(
-    _CALL + r"(?:it['’]?s |start |turn on |activate |enter )?(?:game|gaming)\s?(?:time|mode)(?: on)?"
+    CALL + r"(?:it['’]?s |start |turn on |activate |enter )?(?:game|gaming)\s?(?:time|mode)(?: on)?"
     r"(?:(?:\s*[,:]|\s+with|\s+for)\s*(?P<game>[^\s.!?].*?))?[\s.!]*",
     re.IGNORECASE,
 )
 _END = re.compile(
-    _CALL + r"(?:game\s?over|(?:game|gaming)\s?(?:time|mode)(?:['’]s| is)? (?:over|off|done)"
+    CALL + r"(?:game\s?over|(?:game|gaming)\s?(?:time|mode)(?:['’]s| is)? (?:over|off|done)"
     r"|(?:end|stop|exit|leave|turn off|quit) (?:game|gaming)\s?(?:time|mode))[\s.!]*",
     re.IGNORECASE,
 )

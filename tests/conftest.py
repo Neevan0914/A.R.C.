@@ -158,6 +158,9 @@ class FakeDesktop:
     def program(self, window):
         return self.programs.get(window.title, "")
 
+    def process_in_front(self):
+        return 0
+
     def running(self, programs):
         return self.background & set(programs)
 
@@ -195,7 +198,26 @@ def game(desktop, started):
 
 
 @pytest.fixture
-def tools(desktop, started, tmp_path):
+def reading():
+    """What the performance check finds. Tests change it."""
+    from computer.performance import GB, Nvidia, Program, Reading
+
+    return Reading(
+        cpu=40, busiest_core=60, ram_used=9 * GB, ram_total=15.7 * GB, gpu=70,
+        nvidia=Nvidia(70, 4 * GB, 8 * GB, 70, False),
+        game=Program("hades2.exe", label="Hades II", gpu=65, ram=3 * GB), game_in_front=True,
+        others=[
+            Program("chrome.exe", ram=2.5 * GB), Program("a.r.c.", "self", ram=GB),
+            Program("ollama.exe", "ai"),
+            Program("msmpeng.exe", "windows", "Windows Defender"),
+        ],
+    )
+
+
+@pytest.fixture
+def tools(desktop, started, tmp_path, reading):
+    from types import SimpleNamespace
+
     from computer.apps import App, AppLauncher
     from computer.clips import ClipSaver
     from computer.files import FileFinder
@@ -217,6 +239,7 @@ def tools(desktop, started, tmp_path):
         FileFinder([folder], lambda p: started.append(p.name), lambda p: started.append(p)),
         desktop,
         ClipSaver(desktop.press_save_replay, lambda: [desktop.videos], wait_seconds=0.6),
+        SimpleNamespace(read=lambda: reading),
     )
 
 

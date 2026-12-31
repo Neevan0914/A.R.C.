@@ -13,6 +13,7 @@
 - Voice: talk to A.R.C., and it answers aloud (see below).
 - Game clips: say "Arc, clip that" to keep the last seconds of a game (see below).
 - Game mode: say "Arc, game time" to clear the way and start your game (see below).
+- Performance check: ask "Arc, why is my game lagging?" (see below).
 - A command history that lists every action, and whether it worked.
 - An animated ring that shows what the AI is really doing: for example processing, thinking, acting or responding.
 - Settings for the model, your name, conversation memory, thinking and the Ollama address.
@@ -27,6 +28,7 @@
 | Managing windows | "Snap Chrome to the left" |
 | Controlling media and volume | "Pause the music" |
 | Checking CPU, memory and battery | "How's my battery?" |
+| Finding out what slows things down | "Why is my game lagging?" |
 
 **Safety.** The AI can only pick from this fixed list. Text it writes is never run as code or as a command. Three things need three separate confirmations: closing a window or the apps you picked for game mode, opening a file that could run a program, and opening a system tool such as PowerShell or the Registry Editor. A confirmation that isn't answered within a minute counts as a no. A.R.C. can't delete or change files.
 
@@ -54,6 +56,20 @@ It tells you what really happened, for example when an app keeps running in the 
 
 You can still open A.R.C. and ask it something while you play. The AI then loads for that answer and is unloaded again 30 seconds later. "Arc, game over", said or typed in the open window, ends game mode.
 
+## Why is my game lagging?
+
+Ask "Arc, why is my game lagging?", said or typed. A.R.C. measures for two seconds, then tells you what holds the game back and what to do about it:
+
+- a full processor, memory or graphics card, and which program is behind it,
+- a graphics card that slows itself down because it is too hot,
+- a laptop that runs on battery, or a game that runs on the slower built-in graphics.
+
+"What's using my RAM?" and "Why is my computer so slow?" work too. These questions are answered without the AI model, so nothing extra is loaded while you play. The check only looks. It never closes or changes anything.
+
+For the best answer, ask by voice while the game is in front, because many games slow down when you switch away. That needs **Always listen for "Arc"** in Settings. If you turned on **Listen for clips when I close A.R.C.**, game mode leaves only the small clip listener running, so click A.R.C.'s icon next to the clock before you ask.
+
+It can't measure your internet connection, or a game's own frame rate. Temperature and the size of the graphics memory are only known for NVIDIA cards.
+
 ## Game clips
 
 Say "Arc, clip that" and the last seconds of your game are saved as a video. A.R.C. then gives its opinion, such as "It wasn't that good, but sure."
@@ -79,7 +95,7 @@ You need Windows 11, [Python 3.11 or newer](https://www.python.org/downloads/) a
 |---|---|
 | `main.py` | Starts the app |
 | `core/` | The AI brain: Ollama client, conversation memory, tool checks and confirmations |
-| `computer/` | The actions: apps, files, websites, windows, media, games, game clips, system information |
+| `computer/` | The actions: apps, files, websites, windows, media, games, game clips, system information, performance |
 | `voice/` | Listening, the "Arc" trigger, speech recognition and speech, and the small listener for games |
 | `interface/` | The PySide6 window |
 | `config/` | Settings |
