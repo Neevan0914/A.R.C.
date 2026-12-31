@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from computer.apps import AppLauncher, find_best
+from computer.clip_library import ClipLibrary
 from computer.clips import ClipSaver
 from computer.files import FileFinder
 from computer.performance import PerformanceMeter
@@ -73,11 +74,13 @@ def build_tools(
     desktop: WindowsDesktop | None = None,
     clips: ClipSaver | None = None,
     meter: PerformanceMeter | None = None,
+    library: ClipLibrary | None = None,
 ) -> list[Tool]:
     apps = apps or AppLauncher()
     files = files or FileFinder()
     desktop = desktop or WindowsDesktop()
-    clips = clips or ClipSaver(desktop.press_save_replay)
+    library = library or ClipLibrary()
+    clips = clips or ClipSaver(desktop.press_save_replay, keep=library.add)
     meter = meter or PerformanceMeter(desktop)
     windows = WindowTools(desktop)
     monitor = SystemMonitor()

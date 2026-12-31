@@ -74,7 +74,7 @@ If the new version needs anything else, **Start ARC** installs it the next time 
 Close A.R.C. and delete these folders. Paste each address into File Explorer's address bar to find it.
 
 - `%USERPROFILE%\ARC`: the app
-- `%APPDATA%\ARC`: your settings, reminders, playtime, what A.R.C. remembers, and the log
+- `%APPDATA%\ARC`: your settings, reminders, playtime, the list of your clips, what A.R.C. remembers, and the log
 - `%LOCALAPPDATA%\ARC`: the speech models
 
 To remove the AI model too, run `ollama rm qwen3.5:4b`.
@@ -92,6 +92,7 @@ To remove the AI model too, run `ollama rm qwen3.5:4b`.
 | A.R.C. doesn't react to "Arc" | Press the microphone first: it then also accepts words that sound like "Arc". Speak right after "Arc", in one go: "Arc, open Spotify". Check that the ring moves when you talk. If it doesn't, Windows is using another microphone: choose yours in Settings > System > Sound. |
 | A.R.C. hears itself | Use headphones, or lower the volume. |
 | "No new clip appeared" | Press Alt+Z and check that Instant Replay is on and that its save shortcut is Alt+F10. If the game runs as administrator, Windows blocks A.R.C. from pressing the shortcut. |
+| A clip is missing from **My clips** | It was renamed or moved outside A.R.C., or it was recorded by hand instead of with Instant Replay. The file is still in your video folder. |
 | A.R.C. won't quit | It is still listening for clips, counting your playtime or waiting for a reminder. Right-click its icon next to the clock and choose **Quit**. |
 | A reminder shows no notification | Windows hides them while Do not disturb is on, which it can turn on by itself during games. You still hear A.R.C. |
 | Nothing opens | Run the two lines below and read the message they show. |

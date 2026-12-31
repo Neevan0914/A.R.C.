@@ -17,10 +17,12 @@ from PySide6.QtWidgets import (
     QMainWindow,
     QPushButton,
     QSizePolicy,
+    QStackedWidget,
     QVBoxLayout,
     QWidget,
 )
 
+from computer.clip_library import ClipLibrary, is_gallery_request
 from computer.clips import is_clip_request
 from computer.games import GameSpotter
 from computer.music import MusicPlayer
@@ -39,6 +41,7 @@ from core.reminders import LATE, TIMER, Reminder, Reminders
 from core.routines import Routines
 from core.tools import ConfirmRequest, Tool, ToolError, ToolEvent, ToolStatus
 from interface.bridge import AssistantBridge
+from interface.clip_gallery import ClipGallery
 from interface.confirm_card import ConfirmCard
 from interface.conversation_panel import ConversationPanel
 from interface.background import Background
@@ -71,11 +74,11 @@ def _literal(text: str) -> str:
     return re.sub(r"([\\`*_{}\[\]<>()#+\-.!|~])", r"\\\1", text)
 
 
-class Tagline(QLabel):
+class SpareLabel(QLabel):
     """Disappears instead of being cut off when the window is narrow."""
 
-    def __init__(self, text: str) -> None:
-        super().__init__(text, objectName="tagline")
+    def __init__(self, text: str, name: str = "muted") -> None:
+        super().__init__(text, objectName=name)
         self.setMinimumWidth(1)
 
     def paintEvent(self, event) -> None:
@@ -90,7 +93,7 @@ class MainWindow(QMainWindow):
         game: GameMode | None = None, routines: Routines | None = None,
         reminders: Reminders | None = None, weather: Weather | None = None,
         memories: Memories | None = None, camera: TakePicture | None = None,
-        playtime: Playtime | None = None,
+        playtime: Playtime | None = None, library: ClipLibrary | None = None,
     ) -> None:
         super().__init__()
         self._store = store
@@ -112,6 +115,7 @@ class MainWindow(QMainWindow):
             self.settings, tools, game, routines, self.reminders, weather or Weather(),
             self.memories, camera, GamingStats(self.playtime),
         )
+        self.gallery = ClipGallery(library or ClipLibrary(store.path.with_name("clips.json")))
         self.voice = voice or VoiceController()
         self.background = background or Background(app_icon())
         self._clipping = False
@@ -156,20 +160,24 @@ class MainWindow(QMainWindow):
 
     def _build(self) -> None:
         header = QFrame(objectName="header")
-        self.model_label = QLabel("", objectName="muted")
+        self.model_label = SpareLabel("")
+        self.clips_button = QPushButton("My clips")
         self.new_button = QPushButton("New chat")
         self.settings_button = QPushButton("Settings")
+        for button in (self.clips_button, self.new_button, self.settings_button):
+            button.setSizePolicy(QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Fixed)
         row = QHBoxLayout(header)
         row.setContentsMargins(24, 12, 20, 12)
         row.setSpacing(10)
         row.addWidget(QLabel("A.R.C.", objectName="wordmark"))
-        row.addWidget(Tagline("Apparently Really Clever"))
+        row.addWidget(SpareLabel("Apparently Really Clever", "tagline"))
         row.addStretch()
-        self.mic_label = QLabel(MicState.OFF.value, objectName="muted")
+        self.mic_label = SpareLabel(MicState.OFF.value)
         row.addWidget(self.mic_label)
         row.addSpacing(14)
         row.addWidget(self.model_label)
         row.addSpacing(8)
+        row.addWidget(self.clips_button)
         row.addWidget(self.new_button)
         row.addWidget(self.settings_button)
 
@@ -212,7 +220,8 @@ class MainWindow(QMainWindow):
         side.addWidget(self.system)
         side.addWidget(self.reminder_panel)
         side.addWidget(self.history, 1)
-        body = QHBoxLayout()
+        chat = QWidget()
+        body = QHBoxLayout(chat)
         body.setContentsMargins(20, 20, 20, 20)
         body.setSpacing(24)
         body.addLayout(side)
@@ -225,7 +234,10 @@ class MainWindow(QMainWindow):
         main.setContentsMargins(0, 0, 0, 0)
         main.setSpacing(0)
         main.addWidget(header)
-        main.addLayout(body, 1)
+        self.pages = QStackedWidget()
+        self.pages.addWidget(chat)
+        self.pages.addWidget(self.gallery)
+        main.addWidget(self.pages, 1)
 
         self.settings_panel = SettingsPanel()
         root = QWidget(objectName="root")
@@ -239,13 +251,15 @@ class MainWindow(QMainWindow):
 
     def _connect(self) -> None:
         self.new_button.clicked.connect(self._new_chat)
+        self.clips_button.clicked.connect(self._toggle_gallery)
+        self.gallery.closed.connect(self._show_chat)
         self.settings_button.clicked.connect(self._toggle_settings)
         self.retry_button.clicked.connect(self._retry)
         self.settings_panel.saved.connect(self._save_settings)
         self.settings_panel.routines_changed.connect(self._save_routines)
         self.conversation.message_sent.connect(self._ask)
         self.conversation.stop_requested.connect(self._stop)
-        QShortcut(QKeySequence("Escape"), self, self._stop)
+        QShortcut(QKeySequence("Escape"), self, self._escape)
         self.conversation.mic_pressed.connect(self._press_mic)
         self.voice.mic_changed.connect(self._on_mic)
         self.voice.levels.connect(self.ring.set_levels)
@@ -255,6 +269,7 @@ class MainWindow(QMainWindow):
         self.voice.speaking.connect(self._on_speaking)
         self.voice.failed.connect(self.conversation.show_error)
         self.voice.setup_needed.connect(self.voice_card.offer)
+        self.voice.setup_needed.connect(self._show_chat)
         self.voice.download_progress.connect(self.voice_card.set_progress)
         self.voice.download_finished.connect(self._on_download_finished)
         self.voice_card.download_requested.connect(self.voice.download)
@@ -312,6 +327,7 @@ class MainWindow(QMainWindow):
     def _on_mic(self, state: MicState) -> None:
         self.mic_label.setText(state.value)
         if state is MicState.LEARNING:
+            self._show_chat()
             self.teach_card.start()
         else:
             self.teach_card.stop()
@@ -324,6 +340,11 @@ class MainWindow(QMainWindow):
             self.voice.interrupt()
             self.conversation.show_spoken(text)
             self._save_clip()
+            return
+        if is_gallery_request(text):
+            self.voice.interrupt()
+            self.conversation.show_spoken(text)
+            self._open_gallery()
             return
         busy = self._request is not None or self._speaking
         self.voice.interrupt()
@@ -385,7 +406,35 @@ class MainWindow(QMainWindow):
         if self._request is not None:
             self.bridge.stop()
 
+    def _escape(self) -> None:
+        if self._in_gallery and self._request is None and not self._speaking:
+            self.gallery.step_back()
+        else:
+            self._stop()
+
     # Game clips
+
+    @property
+    def _in_gallery(self) -> bool:
+        return self.pages.currentWidget() is self.gallery
+
+    def _toggle_gallery(self) -> None:
+        if self._in_gallery:
+            self._show_chat()
+        else:
+            self._open_gallery()
+
+    def _open_gallery(self) -> None:
+        self.pages.setCurrentWidget(self.gallery)
+        self.clips_button.setText("Back to chat")
+        self.gallery.open()
+
+    def _show_chat(self, *_) -> None:
+        if self._in_gallery:
+            self.gallery.close_gallery()
+            self.pages.setCurrentIndex(0)
+            self.clips_button.setText("My clips")
+            self.conversation.box.setFocus()
 
     def _save_clip(self) -> None:
         if not self._clipping:
@@ -401,7 +450,10 @@ class MainWindow(QMainWindow):
         if event.status is ToolStatus.DONE:
             line = self._clip_line = clip_lines.pick(self._clip_line)
             self.conversation.say(f"{clip_lines.LINES[line]}\n\n{_literal(event.detail)}")
+            if self._in_gallery and self.gallery.clip is None:
+                self.gallery.refresh()
         else:
+            self._show_chat()
             line = "failed"
             self.conversation.show_error(event.detail)
             if self.background.active:
@@ -419,7 +471,7 @@ class MainWindow(QMainWindow):
             self.ring.set_compact(True)
             self.conversation.say(_literal(text))
             self._unspoken.append((reminder, text))
-            if self.background.active or not self.isActiveWindow():
+            if self.background.active or self._in_gallery or not self.isActiveWindow():
                 self.background.alert(text)
                 QApplication.alert(self)
         self._show_reminders()
@@ -488,6 +540,7 @@ class MainWindow(QMainWindow):
         listener for clips, if that is on, counting playtime, and the reminders."""
         QApplication.setQuitOnLastWindowClosed(False)
         self._stop()
+        self._show_chat()
         self._check_timer.stop()
         self.hide()
         waiting = self.reminders.waiting()[:MAX_READY]
@@ -555,6 +608,11 @@ class MainWindow(QMainWindow):
             self.conversation.end_reply()
             self._save_clip()
             return
+        if is_gallery_request(text):
+            self.conversation.end_reply()
+            self._open_gallery()
+            return
+        self._show_chat()  # with the reply, and anything that has to be confirmed
         self._leaving = False
         self.ring.set_compact(True)
         self._answered = False
@@ -651,6 +709,7 @@ class MainWindow(QMainWindow):
         self._show_idle_state()
 
     def _new_chat(self) -> None:
+        self._show_chat()
         self.voice.interrupt()
         self.bridge.new_conversation()
         self._end_request()
@@ -750,6 +809,7 @@ class MainWindow(QMainWindow):
         self._check_timer.stop()
         self._due_timer.stop()
         self._linger.stop()
+        self.gallery.close_gallery()
         self.playtime.stop()
         self.voice.shutdown()
         self.bridge.shutdown()

@@ -9,6 +9,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor, QFont, QPalette
 from PySide6.QtWidgets import QApplication, QMessageBox
 
+from computer.clip_library import ClipLibrary
 from computer.toolset import build_tools
 from config.settings import SettingsStore, app_data_dir
 from interface import theme
@@ -48,7 +49,8 @@ def main() -> int:
         log.info("A.R.C. is already running, so that window was shown")
         return 0
     try:
-        window = MainWindow(SettingsStore(), build_tools())
+        library = ClipLibrary(app_data_dir() / "clips.json")
+        window = MainWindow(SettingsStore(), build_tools(library=library), library=library)
     except Exception:
         # Started with a double-click there is no console, so say it in a window.
         log.exception("A.R.C. could not start")
