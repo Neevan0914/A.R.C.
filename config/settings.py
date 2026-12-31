@@ -15,6 +15,7 @@ log = logging.getLogger(__name__)
 DEFAULT_MODEL = "qwen3.5:4b"
 DEFAULT_HOST = "http://127.0.0.1:11434"
 CONTEXT_SIZES = (4096, 8192, 16384, 32768)
+SPEAK_CHOICES = ("voice", "always", "never")  # "voice": when spoken to
 
 
 def app_data_dir() -> Path:
@@ -56,6 +57,8 @@ class Settings:
     user_name: str = ""
     context_size: int = 8192
     thinking: bool = False
+    always_listen: bool = False
+    speak_replies: str = "voice"
 
     @classmethod
     def from_dict(cls, data: object) -> "Settings":
@@ -74,8 +77,11 @@ class Settings:
             settings.user_name = data["user_name"].strip()[:60]
         if data.get("context_size") in CONTEXT_SIZES:
             settings.context_size = data["context_size"]
-        if isinstance(data.get("thinking"), bool):
-            settings.thinking = data["thinking"]
+        for name in ("thinking", "always_listen"):
+            if isinstance(data.get(name), bool):
+                setattr(settings, name, data[name])
+        if data.get("speak_replies") in SPEAK_CHOICES:
+            settings.speak_replies = data["speak_replies"]
         return settings
 
 

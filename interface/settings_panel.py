@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QLineEdit,
     QPushButton,
+    QScrollArea,
     QVBoxLayout,
     QWidget,
 )
@@ -37,6 +38,12 @@ class SettingsPanel(QFrame):
         for size in CONTEXT_SIZES:
             self.context.addItem(f"{size:,} tokens", size)
         self.thinking = QCheckBox("Think before answering")
+        self.speak = QComboBox()
+        for value, name in (
+            ("voice", "When I speak to A.R.C."), ("always", "Always"), ("never", "Never"),
+        ):
+            self.speak.addItem(name, value)
+        self.always_listen = QCheckBox("Always listen for “Arc”")
         self.error = QLabel("", objectName="errorText")
         self.error.setWordWrap(True)
         self.error.hide()
@@ -44,8 +51,16 @@ class SettingsPanel(QFrame):
         # The content keeps its width while the panel slides, so it never reflows.
         content = QWidget()
         content.setFixedWidth(PANEL_WIDTH - 1)
-        form = QVBoxLayout(content)
-        form.setContentsMargins(22, 20, 22, 20)
+        column = QVBoxLayout(content)
+        column.setContentsMargins(0, 20, 0, 20)
+        fields = QWidget(objectName="messageList")
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        scroll.setWidget(fields)
+        column.addWidget(scroll, 1)
+        form = QVBoxLayout(fields)
+        form.setContentsMargins(22, 0, 22, 8)
         form.setSpacing(6)
         form.addWidget(QLabel("Settings", objectName="panelTitle"))
         self._field(form, "AI model", self.model)
@@ -57,6 +72,13 @@ class SettingsPanel(QFrame):
         form.addSpacing(16)
         form.addWidget(self.thinking)
         form.addWidget(self._hint("Better on hard questions, but slower."))
+        self._field(form, "Speak replies aloud", self.speak)
+        form.addSpacing(16)
+        form.addWidget(self.always_listen)
+        form.addWidget(self._hint(
+            "Keeps the microphone on. Speech is only processed on this computer, and "
+            "anything that doesn't start with “Arc” is ignored."
+        ))
         self._field(form, "Ollama address", self.host)
         form.addSpacing(10)
         form.addWidget(self.error)
@@ -67,9 +89,10 @@ class SettingsPanel(QFrame):
         self.save_button.clicked.connect(self._save)
         self.cancel_button.clicked.connect(self.close_panel)
         buttons = QHBoxLayout()
+        buttons.setContentsMargins(22, 8, 22, 0)
         buttons.addWidget(self.cancel_button)
         buttons.addWidget(self.save_button)
-        form.addLayout(buttons)
+        column.addLayout(buttons)
 
         outer = QHBoxLayout(self)
         outer.setContentsMargins(1, 0, 0, 0)
@@ -96,6 +119,8 @@ class SettingsPanel(QFrame):
         self.user_name.setText(settings.user_name)
         self.context.setCurrentIndex(self.context.findData(settings.context_size))
         self.thinking.setChecked(settings.thinking)
+        self.speak.setCurrentIndex(self.speak.findData(settings.speak_replies))
+        self.always_listen.setChecked(settings.always_listen)
         self.error.hide()
         self._open = True
         self.show()
@@ -138,6 +163,8 @@ class SettingsPanel(QFrame):
                 user_name=self.user_name.text().strip(),
                 context_size=self.context.currentData(),
                 thinking=self.thinking.isChecked(),
+                always_listen=self.always_listen.isChecked(),
+                speak_replies=self.speak.currentData(),
             )
         )
 

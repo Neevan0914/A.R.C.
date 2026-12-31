@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import Qt, QTimer, QUrl, Signal
+from PySide6.QtCore import QSize, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import (
     QColor,
     QDesktopServices,
+    QIcon,
     QTextBlockFormat,
     QTextCursor,
     QTextDocument,
@@ -176,11 +177,13 @@ class MessageBox(QPlainTextEdit):
 class ConversationPanel(QWidget):
     message_sent = Signal(str)
     stop_requested = Signal()
+    mic_pressed = Signal()
 
     def __init__(self) -> None:
         super().__init__()
         self._reply: Message | None = None
         self._generating = False
+        self._speaking = False
         self._online = False
         self._follow = True
 
@@ -209,10 +212,16 @@ class ConversationPanel(QWidget):
         self.send_button = QPushButton("Send", objectName="primary")
         self.send_button.setFixedWidth(76)
         self.send_button.clicked.connect(self._on_button)
+        self.mic_button = QPushButton(objectName="mic", checkable=True)
+        self.mic_button.setFixedSize(36, 34)
+        self.mic_button.setIconSize(QSize(20, 20))
+        self.mic_button.clicked.connect(self._on_mic)
+        self.set_listening(False)
         self.composer = QFrame(objectName="composer")
         row = QHBoxLayout(self.composer)
         row.setContentsMargins(14, 8, 8, 8)
         row.addWidget(self.box, alignment=Qt.AlignmentFlag.AlignVCenter)
+        row.addWidget(self.mic_button, alignment=Qt.AlignmentFlag.AlignBottom)
         row.addWidget(self.send_button, alignment=Qt.AlignmentFlag.AlignBottom)
         self.box.submitted.connect(self._send)
         self.box.textChanged.connect(self._sync_button)
@@ -240,6 +249,22 @@ class ConversationPanel(QWidget):
     def set_online(self, online: bool) -> None:
         self._online = online
         self._sync_button()
+
+    def set_listening(self, listening: bool) -> None:
+        self.mic_button.setChecked(listening)
+        self.mic_button.setIcon(QIcon(theme.asset("mic-on.svg" if listening else "mic.svg")))
+        name = "Stop listening" if listening else "Speak a command that starts with “Arc”"
+        self.mic_button.setToolTip(name)
+        self.mic_button.setAccessibleName(name)
+
+    def set_speaking(self, speaking: bool) -> None:
+        self._speaking = speaking
+        self._sync_button()
+
+    def send_text(self, text: str) -> None:
+        """Send a spoken command. What is typed in the box stays there."""
+        if not self._generating and self._online:
+            self._submit(text)
 
     def add_text(self, text: str) -> None:
         if self._reply is None:
@@ -287,7 +312,7 @@ class ConversationPanel(QWidget):
             self._reply.render_text()
 
     def _on_button(self) -> None:
-        if self._generating:
+        if self._stops:
             self.stop_requested.emit()
         else:
             self._send()
@@ -297,6 +322,9 @@ class ConversationPanel(QWidget):
         if not text or self._generating or not self._online:
             return
         self.box.clear()
+        self._submit(text)
+
+    def _submit(self, text: str) -> None:
         self._generating = True
         self._follow = True
         self._add(Message("user", text))
@@ -304,9 +332,21 @@ class ConversationPanel(QWidget):
         self.message_sent.emit(text)
 
     def _sync_button(self) -> None:
-        self.send_button.setText("Stop" if self._generating else "Send")
+        self.send_button.setText("Stop" if self._stops else "Send")
         has_text = bool(self.box.toPlainText().strip())
-        self.send_button.setEnabled(self._generating or (self._online and has_text))
+        self.send_button.setEnabled(self._stops or (self._online and has_text))
+        self.mic_button.setEnabled(self._online)
+
+    @property
+    def _stops(self) -> bool:
+        """Whether the button stops the reply. While it is only spoken, typing wins."""
+        has_text = bool(self.box.toPlainText().strip())
+        return self._generating or (self._speaking and not has_text)
+
+    def _on_mic(self) -> None:
+        # The controller decides whether it is really listening.
+        self.mic_button.setChecked(not self.mic_button.isChecked())
+        self.mic_pressed.emit()
 
     def _show_focus(self, focused: bool) -> None:
         self.composer.setProperty("focused", focused)

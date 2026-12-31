@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import logging
+import re
 
 from PySide6.QtCore import Qt, QTimer
+from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
@@ -27,17 +29,41 @@ from interface.history_panel import HistoryPanel
 from interface.settings_panel import SettingsPanel
 from interface.status_ring import AIState, StatusRing
 from interface.system_panel import SystemPanel
+from interface.voice_controller import MicState, VoiceController
+from interface.voice_setup_card import VoiceSetupCard
 
 log = logging.getLogger(__name__)
 CHECK_INTERVAL_MS = 10_000
+_STOP_WORDS = re.compile(
+    r"(?:please )?(?:stop(?: talking| it)?|be quiet|quiet|shut up|cancel|never ?mind)[.!]*",
+    re.IGNORECASE,
+)
+
+
+class Tagline(QLabel):
+    """Disappears instead of being cut off when the window is narrow."""
+
+    def __init__(self, text: str) -> None:
+        super().__init__(text, objectName="tagline")
+        self.setMinimumWidth(1)
+
+    def paintEvent(self, event) -> None:
+        if self.width() >= self.sizeHint().width():
+            super().paintEvent(event)
 
 
 class MainWindow(QMainWindow):
-    def __init__(self, store: SettingsStore, tools: list[Tool]) -> None:
+    def __init__(
+        self, store: SettingsStore, tools: list[Tool], voice: VoiceController | None = None
+    ) -> None:
         super().__init__()
         self._store = store
         self.settings = store.load()
         self.bridge = AssistantBridge(self.settings, tools)
+        self.voice = voice or VoiceController()
+        self._by_voice = False  # whether the message being sent was spoken
+        self._speak_reply = False
+        self._speaking = False
         self._installed: list[str] = []
         self._model: str | None = None  # the installed model in use
         self._request: int | None = None  # the reply being generated
@@ -55,6 +81,7 @@ class MainWindow(QMainWindow):
         self._check_timer.start()
         self._check_connection()
         self.conversation.box.setFocus()
+        self._apply_voice_settings()
 
     def _build(self) -> None:
         header = QFrame(objectName="header")
@@ -65,8 +92,11 @@ class MainWindow(QMainWindow):
         row.setContentsMargins(24, 12, 20, 12)
         row.setSpacing(10)
         row.addWidget(QLabel("A.R.C.", objectName="wordmark"))
-        row.addWidget(QLabel("Apparently Really Clever", objectName="tagline"))
+        row.addWidget(Tagline("Apparently Really Clever"))
         row.addStretch()
+        self.mic_label = QLabel(MicState.OFF.value, objectName="muted")
+        row.addWidget(self.mic_label)
+        row.addSpacing(14)
         row.addWidget(self.model_label)
         row.addSpacing(8)
         row.addWidget(self.new_button)
@@ -85,6 +115,7 @@ class MainWindow(QMainWindow):
         banner_row.addWidget(self.retry_button)
         self.banner.hide()
         self.confirm_card = ConfirmCard()
+        self.voice_card = VoiceSetupCard()
         self.conversation = ConversationPanel()
 
         center = QWidget()
@@ -96,6 +127,7 @@ class MainWindow(QMainWindow):
         column.addWidget(self.state_label)
         column.addWidget(self.banner)
         column.addWidget(self.confirm_card)
+        column.addWidget(self.voice_card)
         column.addWidget(self.conversation, 1)
 
         self.system = SystemPanel(SystemMonitor())
@@ -135,7 +167,21 @@ class MainWindow(QMainWindow):
         self.retry_button.clicked.connect(self._retry)
         self.settings_panel.saved.connect(self._save_settings)
         self.conversation.message_sent.connect(self._ask)
-        self.conversation.stop_requested.connect(self.bridge.stop)
+        self.conversation.stop_requested.connect(self._stop)
+        QShortcut(QKeySequence("Escape"), self, self._stop)
+        self.conversation.mic_pressed.connect(self.voice.press_mic)
+        self.voice.mic_changed.connect(self._on_mic)
+        self.voice.levels.connect(self.ring.set_levels)
+        self.voice.triggered.connect(lambda: self.state_label.setText("Yes?"))
+        self.voice.command.connect(self._on_command)
+        self.voice.ignored.connect(self._on_ignored)
+        self.voice.speaking.connect(self._on_speaking)
+        self.voice.failed.connect(self.conversation.show_error)
+        self.voice.setup_needed.connect(self.voice_card.offer)
+        self.voice.download_progress.connect(self.voice_card.set_progress)
+        self.voice.download_finished.connect(self._on_download_finished)
+        self.voice_card.download_requested.connect(self.voice.download)
+        self.voice_card.cancelled.connect(self.voice.cancel_download)
         self.bridge.models_listed.connect(self._on_models)
         self.bridge.connection_failed.connect(self._on_offline)
         self.bridge.thinking.connect(self._on_thinking)
@@ -150,6 +196,63 @@ class MainWindow(QMainWindow):
     def _set_state(self, state: AIState) -> None:
         self.ring.set_state(state)
         self.state_label.setText(state.value)
+
+    def _show_idle_state(self) -> None:
+        """The state when no reply is being generated."""
+        if self._speaking:
+            self._set_state(AIState.SPEAKING)
+        elif self.voice.mic is MicState.ONCE:
+            self._set_state(AIState.LISTENING)
+        else:
+            self._set_state(AIState.READY if self._model else AIState.OFFLINE)
+
+    # Voice
+
+    def _apply_voice_settings(self) -> None:
+        self.voice.set_always(self.settings.always_listen)
+        if self.settings.speak_replies == "always" and not self.settings.always_listen:
+            self.voice.prepare_voice()
+
+    def _on_mic(self, state: MicState) -> None:
+        self.mic_label.setText(state.value)
+        self.conversation.set_listening(state in (MicState.ONCE, MicState.PREPARING))
+        if self._request is None:
+            self._show_idle_state()
+
+    def _on_command(self, text: str) -> None:
+        busy = self._request is not None or self._speaking
+        self.voice.interrupt()
+        if busy and _STOP_WORDS.fullmatch(text):
+            self.bridge.stop()
+            return
+        if self._request is not None:
+            # A new command replaces the reply in progress.
+            self.conversation.end_reply("Interrupted")
+            self._end_request()
+        self._by_voice = True
+        self.conversation.send_text(text)
+        self._by_voice = False
+
+    def _on_ignored(self, text: str) -> None:
+        self.conversation.show_error(f"Heard “{text}”. Start with “Arc” so I know it's for me.")
+
+    def _on_speaking(self, speaking: bool) -> None:
+        self._speaking = speaking
+        self.conversation.set_speaking(speaking)
+        if self._request is None:
+            self._show_idle_state()
+
+    def _on_download_finished(self, complete: bool) -> None:
+        self.voice_card.finish()
+        if complete:
+            self._apply_voice_settings()
+            if not self.settings.always_listen:
+                self.voice.press_mic()
+
+    def _stop(self) -> None:
+        self.voice.interrupt()
+        if self._request is not None:
+            self.bridge.stop()
 
     # Connection
 
@@ -176,7 +279,7 @@ class MainWindow(QMainWindow):
             )
         self.conversation.set_online(self._model is not None)
         if self._request is None:
-            self._set_state(AIState.READY if self._model else AIState.OFFLINE)
+            self._show_idle_state()
 
     def _on_offline(self, message: str) -> None:
         self._model = None
@@ -184,7 +287,7 @@ class MainWindow(QMainWindow):
         self.conversation.set_online(False)
         self._show_banner(message)
         if self._request is None:
-            self._set_state(AIState.OFFLINE)
+            self._show_idle_state()
 
     def _show_banner(self, text: str) -> None:
         self.banner_text.setText(text)
@@ -195,6 +298,11 @@ class MainWindow(QMainWindow):
     def _ask(self, text: str) -> None:
         self.ring.set_compact(True)
         self._answered = False
+        self.voice.interrupt()
+        speak = self.settings.speak_replies
+        self._speak_reply = speak == "always" or (speak == "voice" and self._by_voice)
+        if self._speak_reply:
+            self.voice.begin_reply()
         self._set_state(AIState.WAITING)
         self._request = self.bridge.ask(text, self._model)
 
@@ -210,6 +318,8 @@ class MainWindow(QMainWindow):
         self._answered = True
         self.ring.pulse()
         self.conversation.add_text(text)
+        if self._speak_reply:
+            self.voice.feed(text)
 
     def _on_tool(self, request: int, event: ToolEvent) -> None:
         # The history also records what happened to a reply that was stopped.
@@ -229,6 +339,8 @@ class MainWindow(QMainWindow):
         if request == self._request:
             self._set_state(AIState.CONFIRMING)
             self.confirm_card.ask(question)
+            if self._speak_reply and question.step == 1:
+                self.voice.feed("\n\nPlease confirm that on the screen.\n\n")
 
     def _on_finished(self, request: int, final: ChatChunk) -> None:
         if request != self._request:
@@ -254,6 +366,8 @@ class MainWindow(QMainWindow):
             return
         self.conversation.end_reply("Interrupted")
         self.conversation.show_error(message)
+        if self._speak_reply:
+            self.voice.feed(f"\n\n{message}\n\n")
         if not self._answered:
             self.conversation.restore_unanswered()
         self._end_request()
@@ -262,9 +376,13 @@ class MainWindow(QMainWindow):
     def _end_request(self) -> None:
         self._request = None
         self.confirm_card.hide()
-        self._set_state(AIState.READY if self._model else AIState.OFFLINE)
+        if self._speak_reply:
+            self.voice.end_reply()
+        self._speak_reply = False
+        self._show_idle_state()
 
     def _new_chat(self) -> None:
+        self.voice.interrupt()
         self.bridge.new_conversation()
         self._end_request()
         self.conversation.clear()
@@ -288,8 +406,10 @@ class MainWindow(QMainWindow):
         self.settings = settings
         self.settings_panel.close_panel()
         self.bridge.apply_settings(settings)
+        self._apply_voice_settings()
 
     def closeEvent(self, event) -> None:
         self._check_timer.stop()
+        self.voice.shutdown()
         self.bridge.shutdown()
         super().closeEvent(event)
