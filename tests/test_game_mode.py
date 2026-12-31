@@ -5,7 +5,7 @@ from dataclasses import replace
 
 import pytest
 
-import core.game_mode as game_mode
+import core.app_closer as app_closer
 from computer.games import epic_games, steam_games
 from config.settings import Settings
 from core.assistant import Assistant
@@ -20,8 +20,8 @@ MODEL = "qwen3.5:4b"
 
 @pytest.fixture(autouse=True)
 def short_waits(monkeypatch):
-    monkeypatch.setattr(game_mode, "CLOSE_SECONDS", 0.2)
-    monkeypatch.setattr(game_mode, "EXIT_SECONDS", 0.2)
+    monkeypatch.setattr(app_closer, "CLOSE_SECONDS", 0.2)
+    monkeypatch.setattr(app_closer, "EXIT_SECONDS", 0.2)
 
 
 def play(mode, ollama, text="game time", answers=(True,) * 3, **settings):
@@ -134,14 +134,14 @@ def test_windows_and_ollama_are_never_closed(game, ollama, desktop):
 
 
 def test_a_window_opened_after_the_question_is_not_closed(game, ollama, desktop, monkeypatch):
-    original = game._close
+    original = game.closer._close_windows
 
     def close(targets):
         desktop.titles.append("Second song")
         desktop.programs["Second song"] = "spotify.exe"
         return original(targets)
 
-    monkeypatch.setattr(game, "_close", close)
+    monkeypatch.setattr(game.closer, "_close_windows", close)
     play(game, ollama, game_close=["spotify.exe"])
     assert desktop.log == [("close", "Spotify Premium")]
 
@@ -238,9 +238,9 @@ def test_bad_settings_are_ignored():
 def test_in_the_window(app, window, ollama, started):
     window.settings_button.click()
     panel = window.settings_panel
-    wait_for(app, lambda: "spotify.exe" in panel.close_boxes)
+    wait_for(app, lambda: "spotify.exe" in panel.closes.boxes)
     panel.game.setCurrentIndex(panel.game.findData("Rocket League"))
-    panel.close_boxes["spotify.exe"].setChecked(True)
+    panel.closes.boxes["spotify.exe"].setChecked(True)
     panel.save_button.click()
     assert window._store.load().game == "Rocket League"
     assert window._store.load().game_close == ["spotify.exe"]
@@ -290,7 +290,7 @@ def test_steps_aside_for_the_clip_listener(
 
 @pytest.mark.skipif(sys.platform != "win32", reason="needs Windows")
 def test_real_window_is_closed(tmp_path):
-    """Opens a real window of another program and closes it with game mode's own code."""
+    """Opens a real window of another program and closes it with A.R.C.'s own code."""
     import subprocess
     import time
 
@@ -307,7 +307,7 @@ def test_real_window_is_closed(tmp_path):
             time.sleep(0.1)
         program = desktop.program(found[0])
         assert program.startswith("python") and program in desktop.running([program])
-        game_mode.GameMode(desktop=desktop)._close({program: found})
+        app_closer.AppCloser(desktop)._close_windows({program: found})
         assert process.wait(10) == 0
     finally:
         process.kill()

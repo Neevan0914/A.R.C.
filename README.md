@@ -13,6 +13,7 @@
 - Voice: talk to A.R.C., and it answers aloud (see below).
 - Game clips: say "Arc, clip that" to keep the last seconds of a game (see below).
 - Game mode: say "Arc, game time" to clear the way and start your game (see below).
+- Routines: make your own commands, such as "Arc, homework mode" (see below).
 - Performance check: ask "Arc, why is my game lagging?" (see below).
 - A command history that lists every action, and whether it worked.
 - An animated ring that shows what the AI is really doing: for example processing, thinking, acting or responding.
@@ -30,7 +31,7 @@
 | Checking CPU, memory and battery | "How's my battery?" |
 | Finding out what slows things down | "Why is my game lagging?" |
 
-**Safety.** The AI can only pick from this fixed list. Text it writes is never run as code or as a command. Three things need three separate confirmations: closing a window or the apps you picked for game mode, opening a file that could run a program, and opening a system tool such as PowerShell or the Registry Editor. A confirmation that isn't answered within a minute counts as a no. A.R.C. can't delete or change files.
+**Safety.** The AI can only pick from this fixed list. Text it writes is never run as code or as a command. Three things need three separate confirmations: closing a window or the apps you picked for game mode or a routine, opening a file that could run a program, and opening a system tool such as PowerShell or the Registry Editor. A confirmation that isn't answered within a minute counts as a no. A.R.C. can't delete or change files.
 
 ## Talking to A.R.C.
 
@@ -55,6 +56,21 @@ Then say or type "Arc, game time". A.R.C.:
 It tells you what really happened, for example when an app keeps running in the background. For another game, say "Arc, game time with Minecraft".
 
 You can still open A.R.C. and ask it something while you play. The AI then loads for that answer and is unloaded again 30 seconds later. "Arc, game over", said or typed in the open window, ends game mode.
+
+## Routines
+
+A routine is a command that you name yourself. Open Settings, press **New routine** under **Routines**, and choose:
+
+- a name, such as "Homework mode" or "Movie night",
+- the apps and websites it opens,
+- the app it plays music from,
+- the apps it closes. As with game mode, that takes three confirmations. If you cancel, the rest still runs.
+
+Then say or type "Arc, homework mode". You can make up to 50. "Arc, what routines do I have?" lists them, and clicking one in Settings changes or deletes it.
+
+Music continues what you played last in that app. A.R.C. only says it is playing once Windows reports that it is, and it never pauses music that is already on. For one playlist or video, add its link as a website instead. Whether that starts by itself is up to the website.
+
+Routines work without the AI model, so they always do exactly what you chose. The AI doesn't know about them, so use the routine's name.
 
 ## Why is my game lagging?
 
@@ -95,7 +111,7 @@ You need Windows 11, [Python 3.11 or newer](https://www.python.org/downloads/) a
 |---|---|
 | `main.py` | Starts the app |
 | `core/` | The AI brain: Ollama client, conversation memory, tool checks and confirmations |
-| `computer/` | The actions: apps, files, websites, windows, media, games, game clips, system information, performance |
+| `computer/` | The actions: apps, files, websites, windows, media, games, game clips, music, system information, performance |
 | `voice/` | Listening, the "Arc" trigger, speech recognition and speech, and the small listener for games |
 | `interface/` | The PySide6 window |
 | `config/` | Settings |

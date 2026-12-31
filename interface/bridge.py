@@ -12,6 +12,7 @@ from config.settings import Settings
 from core.assistant import Assistant
 from core.game_mode import GameMode
 from core.ollama_client import OllamaError
+from core.routines import Routines
 from core.tools import ConfirmRequest, Tool, ToolBox, ToolEvent
 from utils.async_runner import AsyncRunner
 
@@ -37,11 +38,13 @@ class AssistantBridge(QObject):
     failed = Signal(int, str)
     game_choices = Signal(list, list, list)  # games, other apps, open programs
 
-    def __init__(self, settings: Settings, tools: list[Tool], game: GameMode) -> None:
+    def __init__(
+        self, settings: Settings, tools: list[Tool], game: GameMode, routines: Routines
+    ) -> None:
         super().__init__()
         self._runner = AsyncRunner()
         self._toolbox = ToolBox(tools)
-        self._assistant = Assistant(settings, self._toolbox, game)
+        self._assistant = Assistant(settings, self._toolbox, game, routines)
         self._game = game
         self._task: asyncio.Task | None = None
         # Starting, stopping and clearing happen strictly one after another.

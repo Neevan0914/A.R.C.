@@ -38,7 +38,8 @@ _ACTION = re.compile(
     r"(?:please\s+|can you\s+|could you\s+)?"
     r"(?:open|close|clip|game|play|pause|resume|turn|search|find|look up|mute|unmute|skip|snap|minimi[sz]e"
     r"|maximi[sz]e|restore|show|switch|set|stop|start|launch|go to|bring|move|next|previous|tell me"
-    r"|volume)(?:s|ed|ped)?\b",
+    r"|volume)(?:s|ed|ped)?\b"
+    r"|(?:[\w'’]+ ){1,3}(?:mode|routine)[.!]*$",  # a routine, such as "homework mode"
     re.IGNORECASE,
 )
 _QUESTION = re.compile(r"(?:what|who|how|when|where|why)(?:['’]s|\s+(?:is|are|time|much|many|do))\b", re.I)

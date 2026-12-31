@@ -10,7 +10,8 @@ import random
 import re
 
 from computer.performance import AI, APP, GB, MB, SELF, WINDOWS, Program, Reading
-from core.game_mode import CALL, app_label
+from core.app_closer import app_label
+from core.game_mode import CALL
 
 TOOL = "check_performance"
 

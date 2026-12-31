@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import re
+from dataclasses import replace
 
 from PySide6.QtCore import QSettings, Qt, QTimer
 from PySide6.QtGui import QGuiApplication, QKeySequence, QShortcut
@@ -19,11 +20,13 @@ from PySide6.QtWidgets import (
 )
 
 from computer.clips import is_clip_request
+from computer.music import MusicPlayer
 from computer.system_info import SystemMonitor
-from config.settings import Settings, SettingsStore
+from config.settings import Routine, Settings, SettingsStore
 from core.assistant import pick_model
 from core.game_mode import GameMode
 from core.ollama_client import ChatChunk
+from core.routines import Routines
 from core.tools import ConfirmRequest, Tool, ToolEvent, ToolStatus
 from interface.bridge import AssistantBridge
 from interface.confirm_card import ConfirmCard
@@ -68,13 +71,16 @@ class MainWindow(QMainWindow):
     def __init__(
         self, store: SettingsStore, tools: list[Tool], voice: VoiceController | None = None,
         background: Background | None = None,
-        game: GameMode | None = None,
+        game: GameMode | None = None, routines: Routines | None = None,
     ) -> None:
         super().__init__()
         self._store = store
         self.settings = store.load()
         self.game = game = game or GameMode()
-        self.bridge = AssistantBridge(self.settings, tools, game)
+        routines = routines or Routines(
+            game.library, game.closer, MusicPlayer(game.library, game.desktop)
+        )
+        self.bridge = AssistantBridge(self.settings, tools, game, routines)
         self.voice = voice or VoiceController()
         self.background = background or Background(app_icon())
         self._clipping = False
@@ -192,6 +198,7 @@ class MainWindow(QMainWindow):
         self.settings_button.clicked.connect(self._toggle_settings)
         self.retry_button.clicked.connect(self._retry)
         self.settings_panel.saved.connect(self._save_settings)
+        self.settings_panel.routines_changed.connect(self._save_routines)
         self.conversation.message_sent.connect(self._ask)
         self.conversation.stop_requested.connect(self._stop)
         QShortcut(QKeySequence("Escape"), self, self._stop)
@@ -505,17 +512,29 @@ class MainWindow(QMainWindow):
             self.settings_panel.open_panel(self.settings)
             self.bridge.list_game_choices()
 
-    def _save_settings(self, settings: Settings) -> None:
+    def _store_settings(self, settings: Settings) -> str:
+        """Save and apply them. Returns what went wrong, or ""."""
         try:
             self._store.save(settings)
         except OSError as exc:
             log.error("Could not save settings: %s", exc)
-            self.settings_panel.show_error(f"Could not save the settings: {exc.strerror}")
-            return
+            return f"Could not save the settings: {exc.strerror}"
         self.settings = settings
-        self.settings_panel.close_panel()
         self.bridge.apply_settings(settings)
+        return ""
+
+    def _save_settings(self, settings: Settings) -> None:
+        if problem := self._store_settings(settings):
+            self.settings_panel.show_error(problem)
+            return
+        self.settings_panel.close_panel()
         self._apply_voice_settings()
+
+    def _save_routines(self, routines: list[Routine]) -> None:
+        if problem := self._store_settings(replace(self.settings, routines=routines)):
+            self.settings_panel.editor.show_error(problem)
+        else:
+            self.settings_panel.routines_saved(routines)
 
     def come_to_front(self) -> None:
         if self.background.active:
