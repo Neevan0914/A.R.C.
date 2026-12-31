@@ -192,7 +192,7 @@ def test_renaming_while_it_plays(app, gallery, videos):
     assert "doesn't allow ?" in gallery.error.text() and gallery.name_box.isVisible()
     gallery.name_box.setText("Final boss")
     QTest.keyClick(gallery.name_box, Qt.Key.Key_Return)
-    assert (videos / "Hades II" / "Final boss.mp4").exists()
+    assert (videos / "Hades II" / "Final boss.mp4").exists(), gallery.error.text()
     assert gallery.name.text() == "Final boss" and not gallery.name_box.isVisible()
     assert not gallery.error.text()
     gallery.all_button.click()
