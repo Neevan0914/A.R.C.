@@ -235,11 +235,16 @@ def test_the_real_screen(app):
 
         wait_for(app, lambda: "Red window" in [w.title for w in WindowsDesktop().windows()], 20)
         real = WindowsScreen()
+
+        def middle(image):
+            return image.pixelColor(image.width() // 2, image.height() // 2).name()
+
+        # Windows lists a new window a moment before it has been drawn.
+        wait_for(app, lambda: middle(real._copy(real.view().window)) == "#ff0000")
         view = real.view()
         assert view.title == "Red window" and view.program.startswith("python")
         left, top, right, bottom = view.window
         assert 480 < right - left < 560 and 300 < bottom - top < 380
-        middle = lambda image: image.pixelColor(image.width() // 2, image.height() // 2).name()  # noqa: E731
         assert middle(real.grab(view.window)) == "#ff0000"
         picture = Camera().take(True, 3_000_000)
         assert picture.shows == "the whole screen" and size(picture)[0] > 600
