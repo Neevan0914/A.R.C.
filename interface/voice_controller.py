@@ -10,10 +10,11 @@ import logging
 import re
 import threading
 from collections import deque
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from concurrent.futures import Future
 from enum import Enum
 
+import numpy as np
 from PySide6.QtCore import QObject, Signal
 
 from utils.async_runner import AsyncRunner
@@ -23,7 +24,7 @@ from voice.audio import AudioError, Microphone, Player
 from voice.engines import Engines, load_engines
 from voice.listener import Listener, ListenerEvents, Mode
 from voice.model_store import ModelError, ModelStore
-from voice.speaker import Speaker, SpeakerEvents
+from voice.speaker import Speaker, SpeakerEvents, Synthesizer
 from voice.spoken_text import SentenceStream
 from voice.taught import TaughtStore
 
@@ -87,6 +88,9 @@ class VoiceController(QObject):
         self._closed = False
         self._released = False  # while the speech models should stay out of memory
         self._line_player = None  # plays a recorded line
+        self._line_thread: threading.Thread | None = None
+        self._synthesizer: Synthesizer | None = None
+        self._ready_made: dict[str, tuple[np.ndarray, int]] = {}  # spoken before release()
         self._run: object | None = None
         self._engines_loaded.connect(self._on_engines)
         self._listener_stopped.connect(self._on_listener_stopped)
@@ -195,7 +199,8 @@ class VoiceController(QObject):
 
     def interrupt(self) -> None:
         self._sentences = None
-        if player := self._line_player:
+        player, self._line_player = self._line_player, None
+        if player:
             player.stop()
         if self._speaker:
             self._speaker.interrupt()
@@ -203,30 +208,76 @@ class VoiceController(QObject):
 
     def play_line(self, key: str) -> None:
         """Say a line that was recorded in advance. Needs no speech models."""
-        threading.Thread(
-            target=self._play_line, args=(key,), name="arc-line", daemon=True
-        ).start()
+        self._play_recorded(lambda: [clip_lines.load(key)])
 
-    def _play_line(self, key: str) -> None:
+    def announce(self, text: str, line: str, may_load: bool) -> None:
+        """Chime, then say `text`. Without the speech models, and when they may not be
+        loaded, it is what was made ready before, or else the recorded `line`."""
+        if self._speaker:
+            self.cancel_lesson()
+            self._speaker.play(clip_lines.chime(), clip_lines.CHIME_RATE)
+            sentences = SentenceStream()
+            self._say(sentences.feed(text) + sentences.finish())
+            self._speaker.finish()
+        elif may_load and not self._store.missing():
+            self._when_ready(lambda: self.announce(text, line, False))
+        else:
+            ready = self._ready_made.pop(text, None)
+            self._play_recorded(lambda: [
+                (clip_lines.chime(), clip_lines.CHIME_RATE), ready or clip_lines.load(line)
+            ])
+
+    def chime(self) -> None:
+        self._play_recorded(lambda: [(clip_lines.chime(), clip_lines.CHIME_RATE)])
+
+    def _play_recorded(self, sounds: Callable[[], list[tuple[np.ndarray, int]]]) -> None:
+        self._line_thread = threading.Thread(
+            target=self._play_sounds, args=(sounds,), name="arc-line", daemon=True
+        )
+        self._line_thread.start()
+
+    @property
+    def playing(self) -> bool:
+        """Whether a recorded line or a chime is being played."""
+        return self._line_thread is not None and self._line_thread.is_alive()
+
+    def _play_sounds(self, sounds: Callable[[], list[tuple[np.ndarray, int]]]) -> None:
         player = self._line_player = self._player(self.levels.emit)
         try:
-            player.play(*clip_lines.load(key))
-            player.idle.wait(timeout=10)
+            for samples, rate in sounds():
+                player.play(samples, rate)
+                # A stopped player is idle at once, so the next sound must not start.
+                if not player.idle.wait(timeout=30) or self._line_player is not player:
+                    break
         except (AudioError, OSError) as exc:
             log.warning("The line could not be played: %s", exc)
         finally:
             player.close()
 
-    def release(self) -> None:
-        """Stop listening and free the memory of the speech models."""
+    def release(self, keep: Iterable[str] = ()) -> None:
+        """Stop listening and free the memory of the speech models. What is in `keep` is
+        spoken into memory first, so that announce() can still say it."""
         self._released, self._always = True, False
         self._pending.clear()
         self.interrupt()
         self._stop_listening()
         if self._speaker:
             self._speaker.close()
-        self._speaker = self._listener = None
+            for text in keep:
+                self._make_ready(text)
+        self._speaker = self._listener = self._synthesizer = None
         release_unused_memory()
+
+    def _make_ready(self, text: str) -> None:
+        try:
+            stream = SentenceStream()
+            spoken = [
+                self._synthesizer.speak(sentence, lambda: False)
+                for sentence in stream.feed(text) + stream.finish()
+            ]
+            self._ready_made[text] = np.concatenate([s for s, _ in spoken]), spoken[0][1]
+        except Exception:
+            log.exception("A reminder could not be spoken ahead of time")
 
     def prepare_voice(self) -> None:
         """Load the models ahead of a spoken reply, or offer to download them."""
@@ -310,6 +361,8 @@ class VoiceController(QObject):
             self._set_mic(MicState.OFF)
             self.failed.emit("The speech models could not be loaded. Details are in arc.log.")
             return
+        self._ready_made.clear()
+        self._synthesizer = engines.synthesizer
         self._speaker = Speaker(
             engines.synthesizer,
             SpeakerEvents(

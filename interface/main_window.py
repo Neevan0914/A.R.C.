@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import re
+import time
 from dataclasses import replace
 
 from PySide6.QtCore import QSettings, Qt, QTimer
@@ -15,6 +16,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QMainWindow,
     QPushButton,
+    QSizePolicy,
     QVBoxLayout,
     QWidget,
 )
@@ -26,6 +28,7 @@ from config.settings import Routine, Settings, SettingsStore
 from core.assistant import pick_model
 from core.game_mode import GameMode
 from core.ollama_client import ChatChunk
+from core.reminders import LATE, TIMER, Reminder, Reminders
 from core.routines import Routines
 from core.tools import ConfirmRequest, Tool, ToolEvent, ToolStatus
 from interface.bridge import AssistantBridge
@@ -34,6 +37,7 @@ from interface.conversation_panel import ConversationPanel
 from interface.background import Background
 from interface.history_panel import HistoryPanel
 from interface.icon import app_icon
+from interface.reminder_panel import MAX_ROWS, ReminderPanel
 from interface.settings_panel import SettingsPanel
 from interface.status_ring import AIState, StatusRing
 from interface.system_panel import SystemPanel
@@ -45,6 +49,10 @@ from voice import clip_lines
 log = logging.getLogger(__name__)
 CHECK_INTERVAL_MS = 10_000
 LEAVE_MS = 20_000
+DUE_INTERVAL_MS = 1000
+ROOMY = 720  # below this height, the side panels are made smaller
+LINGER_MS = 60_000  # after the last reminder, when only reminders kept A.R.C. running
+MAX_READY = 5  # reminders that are spoken ahead of time when the window closes
 _STOP_WORDS = re.compile(
     r"(?:please )?(?:stop(?: talking| it)?|be quiet|quiet|shut up|cancel|never ?mind)[.!]*",
     re.IGNORECASE,
@@ -73,6 +81,7 @@ class MainWindow(QMainWindow):
         self, store: SettingsStore, tools: list[Tool], voice: VoiceController | None = None,
         background: Background | None = None,
         game: GameMode | None = None, routines: Routines | None = None,
+        reminders: Reminders | None = None,
     ) -> None:
         super().__init__()
         self._store = store
@@ -81,7 +90,9 @@ class MainWindow(QMainWindow):
         routines = routines or Routines(
             game.library, game.closer, MusicPlayer(game.library, game.desktop)
         )
-        self.bridge = AssistantBridge(self.settings, tools, game, routines)
+        self.reminders = reminders or Reminders(store.path.with_name("reminders.json"))
+        self._unspoken: list[tuple[Reminder, str]] = []  # due, but not said aloud yet
+        self.bridge = AssistantBridge(self.settings, tools, game, routines, self.reminders)
         self.voice = voice or VoiceController()
         self.background = background or Background(app_icon())
         self._clipping = False
@@ -114,6 +125,12 @@ class MainWindow(QMainWindow):
         self._check_timer.timeout.connect(self._check_connection)
         self._check_timer.start()
         self._check_connection()
+        self._due_timer = QTimer(self, interval=DUE_INTERVAL_MS)
+        self._due_timer.timeout.connect(self._check_reminders)
+        self._due_timer.start()
+        self._linger = QTimer(self, singleShot=True, interval=LINGER_MS)
+        self._linger.timeout.connect(self._quit_if_done)
+        self._show_reminders()
         self.conversation.box.setFocus()
         self._apply_voice_settings()
 
@@ -167,10 +184,13 @@ class MainWindow(QMainWindow):
         column.addWidget(self.conversation, 1)
 
         self.system = SystemPanel(SystemMonitor())
+        self.reminder_panel = ReminderPanel()
         self.history = HistoryPanel()
         side = QVBoxLayout()
         side.setSpacing(16)
+        self.system.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
         side.addWidget(self.system)
+        side.addWidget(self.reminder_panel)
         side.addWidget(self.history, 1)
         body = QHBoxLayout()
         body.setContentsMargins(20, 20, 20, 20)
@@ -225,6 +245,7 @@ class MainWindow(QMainWindow):
         self.voice.lesson_progress.connect(self.teach_card.set_progress)
         self.voice.lesson_finished.connect(self._on_lesson_finished)
         self.voice_card.cancelled.connect(self.voice.cancel_download)
+        self.reminder_panel.cancelled.connect(self._cancel_reminder)
         self.background.clip_requested.connect(self._save_clip)
         self.background.open_requested.connect(self.come_to_front)
         self.background.quit_requested.connect(self._quit)
@@ -366,6 +387,62 @@ class MainWindow(QMainWindow):
         if self.settings.speak_replies != "never" and not self._speaking and not self._request:
             self.voice.play_line(line)
 
+    # Reminders
+
+    def _check_reminders(self) -> None:
+        for reminder in self.reminders.take_due():
+            late = time.time() - reminder.due > LATE
+            text = reminder.late_announcement() if late else reminder.announcement()
+            self.ring.set_compact(True)
+            self.conversation.say(_literal(text))
+            self._unspoken.append((reminder, text))
+            if self.background.active or not self.isActiveWindow():
+                self.background.alert(text)
+                QApplication.alert(self)
+        self._show_reminders()
+        self._say_reminder()
+        if not self._only_waited or self._unspoken or self.reminders.waiting():
+            self._linger.stop()
+        elif not self._linger.isActive():
+            self._linger.start()
+
+    def _say_reminder(self) -> None:
+        """Say what is due aloud, but not over a reply or while the user is talking."""
+        busy = (
+            self._request is not None or self._speaking or self.voice.playing
+            or self.voice.mic in (MicState.ONCE, MicState.PREPARING, MicState.LEARNING)
+        )
+        if busy or not self._unspoken:
+            return
+        reminder, text = self._unspoken.pop(0)
+        if self.settings.speak_replies == "never":
+            self.voice.chime()
+            return
+        # Loading the speech models would take memory from a game.
+        playing = self.background.active or self.game.active
+        self.voice.announce(text, "timer" if reminder.kind == TIMER else "reminder", not playing)
+
+    def _cancel_reminder(self, reminder_id: int) -> None:
+        self.reminders.remove(reminder_id)
+        self._show_reminders()
+
+    def _show_reminders(self) -> None:
+        waiting = self.reminders.waiting()
+        low = self.height() < ROOMY
+        self.reminder_panel.show_reminders(waiting, 1 if low else MAX_ROWS)
+        self.system.set_compact(low and bool(waiting))
+
+    @property
+    def _only_waited(self) -> bool:
+        """Whether A.R.C. was closed and only kept running for its reminders."""
+        return self.background.active and not self.settings.clip_when_closed
+
+    def _quit_if_done(self) -> None:
+        if self._only_waited and not self.reminders.waiting():
+            self._quit()
+
+    # Making room
+
     def _step_aside(self) -> None:
         """Leave the screen and as much memory as possible to the game that is starting."""
         if not self._leaving:
@@ -379,13 +456,17 @@ class MainWindow(QMainWindow):
             self.showMinimized()
 
     def _go_to_background(self) -> None:
-        """Close the window, free what a game could use, and listen for clips only."""
+        """Close the window and free what a game could use. What stays is the small
+        listener for clips, if that is on, and the reminders."""
         QApplication.setQuitOnLastWindowClosed(False)
         self._stop()
         self._check_timer.stop()
         self.hide()
-        self.voice.release()
-        self.background.start()
+        waiting = self.reminders.waiting()[:MAX_READY]
+        self.voice.release(
+            [r.announcement() for r in waiting] if self.settings.speak_replies != "never" else []
+        )
+        self.background.start(self.settings.clip_when_closed)
         if self._model:
             self.bridge.release_model(self._model)
 
@@ -589,16 +670,23 @@ class MainWindow(QMainWindow):
         self.raise_()
         self.activateWindow()
 
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        self._show_reminders()
+
     def closeEvent(self, event) -> None:
         self._layout.setValue("geometry", self.saveGeometry())
         leaving = self._quitting or QGuiApplication.instance().isSavingSession()
-        if self.settings.clip_when_closed and self.background.available() and not leaving:
+        stay = self.settings.clip_when_closed or self.reminders.waiting()
+        if stay and self.background.available() and not leaving:
             event.ignore()
             if not self.background.active:
                 self._go_to_background()
             return
         self.background.stop()
         self._check_timer.stop()
+        self._due_timer.stop()
+        self._linger.stop()
         self.voice.shutdown()
         self.bridge.shutdown()
         super().closeEvent(event)

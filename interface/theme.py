@@ -69,6 +69,13 @@ QPushButton:pressed {{ background: {PANEL}; }}
 QPushButton:focus {{ border-color: {CYAN}; }}
 QPushButton:disabled {{ color: #5d6d85; background: {PANEL}; }}
 QPushButton#listItem {{ text-align: left; }}
+#countdown {{ color: {CYAN}; font-size: 13px; }}
+QPushButton#cancelReminder {{
+    padding: 0; border: none; background: transparent; color: {MUTED}; font-size: 16px;
+}}
+QPushButton#cancelReminder:hover, QPushButton#cancelReminder:focus {{
+    color: {TEXT}; background: {RAISED};
+}}
 QPushButton#small {{ padding: 3px 8px; font-size: 12px; }}
 QPushButton#primary {{
     background: {CYAN}; color: #06222b; border: 1px solid {CYAN}; font-weight: 600;

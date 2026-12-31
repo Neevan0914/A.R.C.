@@ -48,6 +48,10 @@ class Speaker:
     def say(self, sentence: str) -> None:
         self._queue.put((self._reply, sentence))
 
+    def play(self, samples: np.ndarray, rate: int) -> None:
+        """Queue a sound among the sentences."""
+        self._queue.put((self._reply, (samples, rate)))
+
     def finish(self) -> None:
         self._queue.put((self._reply, _END))
 
@@ -84,7 +88,10 @@ class Speaker:
             if error:
                 continue
             try:
-                samples, rate = self._synthesizer.speak(item, lambda: reply != self._reply)
+                if isinstance(item, tuple):
+                    samples, rate = item
+                else:
+                    samples, rate = self._synthesizer.speak(item, lambda: reply != self._reply)
                 if reply == self._reply and len(samples):
                     if not talking:
                         talking = True

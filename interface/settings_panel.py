@@ -92,7 +92,10 @@ class SettingsPanel(QFrame):
         form.addSpacing(16)
         form.addWidget(self.thinking)
         form.addWidget(hint("Better on hard questions, but slower."))
-        self._field(form, "Speak replies aloud", self.speak)
+        self._field(
+            form, "Speak replies aloud", self.speak,
+            "Reminders are spoken too, unless you pick Never. Then you only hear a chime.",
+        )
         form.addSpacing(16)
         form.addWidget(self.always_listen)
         form.addWidget(hint(

@@ -15,6 +15,7 @@
 - Game clips: say "Arc, clip that" to keep the last seconds of a game (see below).
 - Game mode: say "Arc, game time" to clear the way and start your game (see below).
 - Routines: make your own commands, such as "Arc, homework mode" (see below).
+- Reminders and timers: say "Arc, remind me in 20 minutes to eat" (see below).
 - Performance check: ask "Arc, why is my game lagging?" (see below).
 - A command history that lists every action, and whether it worked.
 - An animated ring that shows what the AI is really doing: for example processing, thinking, acting or responding.
@@ -29,6 +30,7 @@
 | Finding a file by name, then opening it | "Find my resume", then "open the first one" |
 | Managing windows | "Snap Chrome to the left" |
 | Controlling media and volume | "Pause the music" |
+| Reminders, timers and alarms | "Remind me in 20 minutes to eat" |
 | Checking CPU, memory and battery | "How's my battery?" |
 | Finding out what slows things down | "Why is my game lagging?" |
 
@@ -79,6 +81,27 @@ Music continues what you played last in that app. A.R.C. only says it is playing
 
 Routines work without the AI model, so they always do exactly what you chose. The AI doesn't know about them, so use the routine's name.
 
+## Reminders and timers
+
+Say or type any of these:
+
+- "Arc, remind me in 20 minutes to eat", or "remind me tomorrow at 5 PM to call mum"
+- "Arc, set a timer for 10 minutes", or "set a pizza timer for 12 minutes"
+- "Arc, wake me up at 7 AM"
+- "Arc, what reminders do I have?" and "how long is left on my timer?"
+- "Arc, cancel the pizza timer", or "cancel all my reminders"
+- "Arc, snooze", for another 10 minutes, or "snooze for 5 minutes"
+
+A.R.C. repeats the exact time, so you can hear whether it understood you. Without AM or PM it picks the next time that makes sense. The list on the left shows what is waiting, and × cancels one.
+
+When one is due, A.R.C. plays a chime and says it aloud. If you are in another window, Windows also shows a notification. It waits for a reply to finish first. If **Speak replies aloud** is set to Never, you only hear the chime.
+
+- **If you close the window** while something is waiting, A.R.C. frees its memory and moves to an icon next to the clock until the last one is done. Then it quits by itself. The microphone is off, unless you turned on listening for clips.
+- **During a game** it doesn't load the speech models. It says what it prepared when the window closed, or else a short recorded line, and the notification has the details.
+- **If A.R.C. was not running, or the computer was asleep or off**, you hear about it as soon as both are back. So an alarm only wakes you if the computer stays awake.
+
+Reminders are saved in `reminders.json` next to your settings. They happen once: "every day" isn't possible yet. These phrases work without the AI model, and it can set reminders too when you say it differently.
+
 ## Why is my game lagging?
 
 Ask "Arc, why is my game lagging?", said or typed. A.R.C. measures for two seconds, then tells you what holds the game back and what to do about it:
@@ -117,7 +140,7 @@ You need Windows 11, [Python 3.11 or newer](https://www.python.org/downloads/) a
 | Folder | Purpose |
 |---|---|
 | `main.py` | Starts the app |
-| `core/` | The AI brain: Ollama client, conversation memory, tool checks and confirmations |
+| `core/` | The AI brain: Ollama client, conversation memory, tool checks and confirmations, routines, reminders |
 | `computer/` | The actions: apps, files, websites, windows, media, games, game clips, music, system information, performance |
 | `voice/` | Listening, the "Arc" trigger, speech recognition and speech, and the small listener for games |
 | `interface/` | The PySide6 window |
