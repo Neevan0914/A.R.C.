@@ -11,9 +11,10 @@ from collections.abc import Callable
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from PySide6.QtCore import QRect, QRectF, QSize, Qt, QTimer, Signal
+from PySide6.QtCore import QEventLoop, QRect, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QImage, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtWidgets import (
+    QApplication,
     QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem, QPushButton, QStackedWidget,
     QStyle, QStyledItemDelegate, QVBoxLayout, QWidget,
 )
@@ -26,7 +27,7 @@ from interface.routine_editor import hint
 
 log = logging.getLogger(__name__)
 CARD, GAP, TEXT_HEIGHT = 230, 14, 52  # the narrowest card, the space around it, its text
-RETRIES, RETRY_SECONDS = 10, 0.05  # Windows can keep a file busy for a moment
+RETRIES, RETRY_SECONDS = 40, 0.05  # Windows can keep a file busy for a moment
 CLIP = Qt.ItemDataRole.UserRole
 DETAIL = Qt.ItemDataRole.UserRole + 1
 
@@ -397,10 +398,13 @@ class ClipGallery(QWidget):
         try:
             path = self._with_file(lambda: self._library.rename(clip, title))
         except ToolError as exc:
-            self.player.open(clip, play=False)
-            self._show_error(str(exc))
-            self.name_box.setFocus()
+            if self.clip is clip:
+                self.player.open(clip, play=False)
+                self._show_error(str(exc))
+                self.name_box.setFocus()
             return
+        if self.clip is not clip:
+            return  # the gallery was left meanwhile, such as by a spoken question
         self.watch(Clip(path, path.stem, clip.game, clip.saved, clip.size), play=False)
 
     def _delete(self) -> None:
@@ -415,10 +419,12 @@ class ClipGallery(QWidget):
         try:
             self._with_file(lambda: self._library.delete(clip))
         except ToolError as exc:
-            self.player.open(clip, play=False)
-            self._show_error(str(exc))
+            if self.clip is clip:
+                self.player.open(clip, play=False)
+                self._show_error(str(exc))
         else:
-            self.show_all()
+            if self.clip is clip:
+                self.show_all()
 
     def _show_clicks(self, clicks: int) -> None:
         self._clicks, self._clicked_at = clicks, time.monotonic()
@@ -438,6 +444,8 @@ class ClipGallery(QWidget):
             except FileBusy:
                 if attempt == RETRIES - 1:
                     raise
+                # A video that was still loading is only let go of once Qt gets a turn.
+                QApplication.processEvents(QEventLoop.ProcessEventsFlag.ExcludeUserInputEvents)
                 time.sleep(RETRY_SECONDS)
 
     def _show_error(self, text: str) -> None:

@@ -111,7 +111,7 @@ class ClipLibrary:
         if problem := title_problem(title):
             raise ToolError(problem)
         target = clip.path.with_name(f"{title}.mp4")
-        if target == clip.path:
+        if str(target) == str(clip.path):  # Windows paths are equal without the capitals
             return target
         with self._lock:
             try:
