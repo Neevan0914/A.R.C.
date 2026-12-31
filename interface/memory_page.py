@@ -35,7 +35,7 @@ class MemoryRow(QFrame):
         self.text.setWordWrap(True)
         self.text.setMinimumWidth(1)
         saved = datetime.fromtimestamp(memory.saved)
-        date = QLabel(f"{saved:%B} {saved.day}, {saved.year}", objectName="historyDetail")
+        date = QLabel(f"{saved:%b} {saved.day}, {saved.year}", objectName="historyDetail")
         self.delete_button = QPushButton("Delete", objectName="small")
         self.delete_button.setAccessibleName(f"Delete {memory.text}")
         self.delete_button.clicked.connect(self._delete)

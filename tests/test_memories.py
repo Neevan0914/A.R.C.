@@ -402,10 +402,16 @@ def test_a_deleted_memory_is_not_sent_again(app, window, ollama):
     assert "upstairs" not in json.dumps(ollama.requests[-1]["messages"])
 
 
-def test_an_open_page_survives_a_long_word(app, window):
-    window.memories.save("my link is https://example.com/" + "x" * 200)
+def test_a_long_word_does_not_widen_the_page(app, window):
+    page = window.settings_panel.memory_page
+    window.memories.save("short")
     window.settings_button.click()
     window.settings_panel.memory_button.click()
     app.processEvents()
-    row = window.settings_panel.memory_page.rows[0]
-    assert row.width() <= 300 and row.text.sizeHint().height() > 30
+    fields = page.rows[0].parentWidget()
+    width, height = fields.minimumSizeHint().width(), page.rows[0].text.height()
+    window.memories.save("my link is https://example.com/" + "x" * 200)
+    page.set_memories(window.memories.all())
+    app.processEvents()
+    assert fields.minimumSizeHint().width() == width
+    assert page.rows[0].text.height() > 2 * height  # it continues on the next lines
