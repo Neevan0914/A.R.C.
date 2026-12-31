@@ -58,7 +58,7 @@ def clip_folders() -> list[Path]:
     return list(dict.fromkeys(folder for folder in folders if folder.is_dir()))
 
 
-def _videos(folders: list[Path]) -> set[Path]:
+def find_videos(folders: list[Path]) -> set[Path]:
     found: set[Path] = set()
     for folder in folders:
         for pattern in ("*.mp4", "*/*.mp4"):  # each game gets its own folder
@@ -74,20 +74,24 @@ class ClipSaver:
         self, press: Callable[[], None],
         folders: Callable[[], list[Path]] = clip_folders,
         wait_seconds: float = WAIT_SECONDS,
+        keep: Callable[[Path], None] = lambda path: None,
     ) -> None:
+        """`keep` is told about each new clip."""
         self._press, self._folders, self._wait = press, folders, wait_seconds
+        self._keep = keep
 
     def save(self) -> str:
         """Only reports a clip once its file is really there."""
         folders = self._folders()
-        before = _videos(folders)
+        before = find_videos(folders)
         self._press()
         deadline = time.monotonic() + self._wait
         while time.monotonic() < deadline:
             time.sleep(0.25)
-            new = _videos(folders) - before
+            new = find_videos(folders) - before
             if new:
                 clip = new.pop()
+                self._keep(clip)
                 return f"Saved {clip.name} in {clip.parent}."
         raise ToolError(
             "No new clip appeared. Press Alt+Z and check that Instant Replay is on, "

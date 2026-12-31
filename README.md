@@ -13,6 +13,7 @@
 - Voice: talk to A.R.C., and it answers aloud (see below).
 - Learning how you say "Arc", for when it is often misheard (see below).
 - Game clips: say "Arc, clip that" to keep the last seconds of a game (see below).
+- Clip gallery: say "Arc, show my clips" to watch, rename and delete them (see below).
 - Game mode: say "Arc, game time" to clear the way and start your game (see below).
 - Routines: make your own commands, such as "Arc, homework mode" (see below).
 - Reminders and timers: say "Arc, remind me in 20 minutes to eat" (see below).
@@ -42,8 +43,9 @@
 | Checking CPU, memory and battery | "How's my battery?" |
 | Finding out what slows things down | "Why is my game lagging?" |
 | Your playtime | "How long have I played today?" |
+| Your saved clips | "Show my clips" |
 
-**Safety.** The AI can only pick from this fixed list. Text it writes is never run as code or as a command. Three things need three separate confirmations: closing a window or the apps you picked for game mode or a routine, opening a file that could run a program, and opening a system tool such as PowerShell or the Registry Editor. A confirmation that isn't answered within a minute counts as a no. A.R.C. can't delete or change files.
+**Safety.** The AI can only pick from this fixed list. Text it writes is never run as code or as a command. Three things need three separate confirmations: closing a window or the apps you picked for game mode or a routine, opening a file that could run a program, and opening a system tool such as PowerShell or the Registry Editor. A confirmation that isn't answered within a minute counts as a no. The AI can't delete or change files. Only you can, for your own clips: renaming and deleting them works with buttons in the clip gallery, and deleting takes three clicks.
 
 ## Talking to A.R.C.
 
@@ -224,6 +226,19 @@ Now close A.R.C.'s window before you play. It moves to an icon next to the clock
 
 With the window open, "Arc, clip that" works like any other command, and you can also type it. A.R.C. only says a clip was saved once the new file is there.
 
+### Your clips
+
+Click **My clips** at the top, or say or type "Arc, show my clips". The newest is first. Click one to watch it, then:
+
+- click the video to pause, double-click it for full screen, and press Esc to go back,
+- **Rename** changes the name of the file itself,
+- **Show in folder** opens File Explorer at the file, to share it or open it in another player,
+- **Delete** moves the file to the Recycle Bin, after three clicks. If it can't go there, it isn't deleted.
+
+The gallery only lists clips, and leaves the other videos in the same folder alone. A clip is a file that A.R.C. saved or renamed, or one that Instant Replay named itself (ending in `.DVR.mp4`). So if you rename a clip in File Explorer, or move it to a folder outside NVIDIA's, it may disappear from the gallery, but the file is still there. A.R.C. keeps the names it knows in `clips.json` next to your settings.
+
+Leaving the gallery stops the video and frees the memory that it and the previews used.
+
 ## Install
 
 You need Windows 11, [Python 3.11 or newer](https://www.python.org/downloads/) and [Ollama](https://ollama.com/download). Follow the **[install guide](docs/INSTALL.md)**, which also covers updating, uninstalling and fixing problems.
@@ -234,7 +249,7 @@ You need Windows 11, [Python 3.11 or newer](https://www.python.org/downloads/) a
 |---|---|
 | `main.py` | Starts the app |
 | `core/` | The AI brain: Ollama client, conversation memory, tool checks and confirmations, routines, reminders, long-term memory, looking at the screen, playtime |
-| `computer/` | The actions: apps, files, websites, windows, media, games, game clips, music, system information, performance, pictures of the screen |
+| `computer/` | The actions: apps, files, websites, windows, media, games, game clips and their gallery, music, system information, performance, pictures of the screen |
 | `voice/` | Listening, the "Arc" trigger, speech recognition and speech, and the small listener for games |
 | `interface/` | The PySide6 window |
 | `config/` | Settings |

@@ -80,6 +80,7 @@ QSlider::handle:horizontal {{
 }}
 QSlider::handle:horizontal:hover {{ border-color: {CYAN}; }}
 QSlider::handle:horizontal:focus {{ background: {CYAN}; border-color: {TEXT}; }}
+#clipList {{ background: transparent; border: none; outline: none; }}
 #listRow {{ background: {BACKGROUND}; border: 1px solid {BORDER}; border-radius: 8px; }}
 #countdown {{ color: {CYAN}; font-size: 13px; }}
 QPushButton#cancelReminder {{

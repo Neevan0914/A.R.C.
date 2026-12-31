@@ -13,6 +13,8 @@ def run() -> int:
         import sherpa_onnx
         import sounddevice
         from PySide6.QtGui import QIcon
+        from PySide6.QtMultimedia import QMediaFormat
+        from PySide6.QtMultimediaWidgets import QVideoWidget  # noqa: F401
 
         from interface import theme
         from voice import clip_lines
@@ -27,6 +29,9 @@ def run() -> int:
         for name in ("mic.svg", "mic-on.svg", "check.svg", "chevron.svg"):
             if QIcon(theme.asset(name)).pixmap(24, 24).isNull():
                 raise RuntimeError(f"{name} can't be shown")
+        playable = QMediaFormat().supportedVideoCodecs(QMediaFormat.ConversionMode.Decode)
+        if QMediaFormat.VideoCodec.H264 not in playable:
+            raise RuntimeError("clips can't be played")
         ClipSpotter().feed(clip_lines.load("good")[0])
         for key in clip_lines.LINES:
             clip_lines.load(key)

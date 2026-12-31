@@ -268,7 +268,14 @@ def reading():
 
 
 @pytest.fixture
-def tools(desktop, started, tmp_path, reading):
+def library(desktop, tmp_path):
+    from computer.clip_library import ClipLibrary
+
+    return ClipLibrary(tmp_path / "clips.json", lambda: [desktop.videos])
+
+
+@pytest.fixture
+def tools(desktop, started, tmp_path, reading, library):
     from types import SimpleNamespace
 
     from computer.apps import App, AppLauncher
@@ -291,7 +298,8 @@ def tools(desktop, started, tmp_path, reading):
         AppLauncher(lambda: apps, lambda app: started.append(app.name)),
         FileFinder([folder], lambda p: started.append(p.name), lambda p: started.append(p)),
         desktop,
-        ClipSaver(desktop.press_save_replay, lambda: [desktop.videos], wait_seconds=0.6),
+        ClipSaver(desktop.press_save_replay, lambda: [desktop.videos], wait_seconds=0.6,
+                  keep=library.add),
         SimpleNamespace(read=lambda: reading),
     )
 
@@ -484,7 +492,8 @@ def screen():
 
 
 @pytest.fixture
-def window(app, ollama, tools, voice, background, game, routines, sky, screen, tmp_path, capfd):
+def window(app, ollama, tools, voice, background, game, routines, sky, screen, library,
+           tmp_path, capfd):
     from computer.screen import Camera
     from computer.weather import Weather
     from config.settings import Settings, SettingsStore
@@ -496,7 +505,7 @@ def window(app, ollama, tools, voice, background, game, routines, sky, screen, t
     store.save(Settings(host=ollama.host))
     window = MainWindow(
         store, tools, voice, background, game, routines, weather=Weather(sky.transport),
-        camera=Camera(screen).take,
+        camera=Camera(screen).take, library=library,
     )
     window.show()
     wait_for(app, lambda: window.ring.state is AIState.READY)
