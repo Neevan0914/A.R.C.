@@ -21,6 +21,7 @@ from core.game_mode import CALL, find_phrase
 from core.memories import as_reminder, find_memory_request
 from core.performance import is_lag_question
 from core.reminders import find_request
+from core.screen import find_look
 from core.tools import Confirm, Notify, Tool, ToolBox, ToolError
 
 _CALL = re.compile(CALL, re.IGNORECASE)
@@ -115,7 +116,7 @@ def name_problem(name: str, others: list[Routine]) -> str:
         return "You already have a routine with that name."
     if (find_phrase(name) or is_clip_request(name) or is_lag_question(name)
             or find_request(name) or is_list_request(name) or is_briefing_request(name)
-            or find_memory_request(name) or as_reminder(name)
+            or find_look(name) is not None or find_memory_request(name) or as_reminder(name)
             or _key(name) in ("stop", "cancel", "quiet", "arc", "snooze")):
         return "A.R.C. already uses that phrase for something else. Pick another name."
     return ""

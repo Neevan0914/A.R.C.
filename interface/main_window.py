@@ -23,6 +23,7 @@ from PySide6.QtWidgets import (
 
 from computer.clips import is_clip_request
 from computer.music import MusicPlayer
+from computer.screen import TakePicture
 from computer.system_info import SystemMonitor
 from computer.weather import Weather
 from config.settings import Routine, Settings, SettingsStore
@@ -85,7 +86,7 @@ class MainWindow(QMainWindow):
         background: Background | None = None,
         game: GameMode | None = None, routines: Routines | None = None,
         reminders: Reminders | None = None, weather: Weather | None = None,
-        memories: Memories | None = None,
+        memories: Memories | None = None, camera: TakePicture | None = None,
     ) -> None:
         super().__init__()
         self._store = store
@@ -100,7 +101,7 @@ class MainWindow(QMainWindow):
         self._unspoken: list[tuple[Reminder, str]] = []  # due, but not said aloud yet
         self.bridge = AssistantBridge(
             self.settings, tools, game, routines, self.reminders, weather or Weather(),
-            self.memories,
+            self.memories, camera,
         )
         self.voice = voice or VoiceController()
         self.background = background or Background(app_icon())

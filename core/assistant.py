@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import base64
 import re
 from collections.abc import AsyncIterator, Sequence
 from contextlib import aclosing
 from datetime import datetime
 
+from computer.screen import Camera, Picture, TakePicture
 from config.settings import DEFAULT_SARCASM, Settings
 from core.briefing import TOOL as BRIEFING_TOOL, greeting, is_briefing_request
 from core.conversation import Conversation, Message
@@ -16,6 +18,7 @@ from core.ollama_client import ChatChunk, OllamaClient, OllamaError
 from core.performance import TOOL as PERFORMANCE_TOOL, is_lag_question
 from core.reminders import Reminders
 from core.routines import Routines, find_routine, is_list_request, list_routines
+from core.screen import PIXELS_PER_TOKEN, RULES, find_look, look_tool, max_pixels, why_not
 from core.tools import Confirm, Notify, ToolBox
 
 
@@ -173,6 +176,21 @@ def system_prompt(
     return "\n".join(lines)
 
 
+def look_prompt(settings: Settings, now: datetime) -> str:
+    """The instructions for a question about the screen. They come without tools."""
+    lines = [
+        "You are A.R.C. (Apparently Really Clever), a personal desktop assistant "
+        "running locally on the user's Windows 11 computer.",
+        _TONES[settings.sarcasm],
+        *RULES,
+        "Be concise, usually two to four sentences, because it is read aloud. Don't use emojis.",
+        f"The current local date and time is {now:%A, %B %d, %Y, %H:%M}.",
+    ]
+    if settings.user_name:
+        lines.append(f"The user's name is {settings.user_name}.")
+    return "\n".join(lines)
+
+
 def pick_model(wanted: str, installed: list[str]) -> str | None:
     """Match the configured model to an installed one.
 
@@ -194,6 +212,7 @@ class Assistant:
         self, settings: Settings, toolbox: ToolBox | None = None,
         game: GameMode | None = None, routines: Routines | None = None,
         reminders: Reminders | None = None, memories: Memories | None = None,
+        camera: TakePicture | None = None,
     ) -> None:
         self.settings = settings
         self.toolbox = toolbox
@@ -201,6 +220,7 @@ class Assistant:
         self.routines = routines
         self.reminders = reminders
         self.memories = memories
+        self._take_picture = camera or Camera().take
         self.conversation = Conversation()
         self._client: OllamaClient | None = None
         self._no_tools: set[str] = set()  # models that turned out not to support tools
@@ -276,6 +296,11 @@ class Assistant:
             yield ChatChunk(content=said)
             yield ChatChunk(done=True)
             return
+        if self.toolbox and (whole := find_look(text)) is not None:
+            async with aclosing(self._look(whole, turn, model, confirm, notify)) as stream:
+                async for chunk in stream:
+                    yield chunk
+            return
         if self.toolbox and self.reminders and (
             request := self.reminders.find(as_reminder(text) or text)
         ):
@@ -341,6 +366,37 @@ class Assistant:
             if len(turn) > 1:
                 self.conversation.add_turn(turn)
 
+    async def _look(
+        self, whole: bool, turn: list[Message], model: str, confirm: Confirm, notify: Notify
+    ) -> AsyncIterator[ChatChunk]:
+        """Take a picture and let the AI answer from it. Only the answer is kept."""
+        about = await (await self._get_client()).about(model)
+        if problem := why_not(self.settings.host, model, about):
+            yield ChatChunk(content=problem)  # Before any picture is taken.
+            yield ChatChunk(done=True)
+            return
+        taken: list[Picture] = []
+        tool = look_tool(self._take_picture, whole, self.settings.context_size, taken)
+        result = await self.toolbox.execute(tool, {}, confirm, notify)
+        if not taken:
+            yield ChatChunk(content=result.removeprefix("FAILED. "))
+            yield ChatChunk(done=True)
+            return
+        said = ""
+        try:
+            async with aclosing(self._stream(model, turn, False, taken[0])) as stream:
+                async for chunk in stream:
+                    said += chunk.content
+                    yield chunk
+        finally:
+            if said.strip():
+                self.conversation.add_turn([
+                    *turn, _call(tool.name),
+                    {"role": "tool", "tool_name": tool.name, "content":
+                     f"{result} The picture was not kept."},
+                    {"role": "assistant", "content": said},
+                ])
+
     async def _use_memory(
         self, wish: MemoryRequest, turn: list[Message], confirm: Confirm, notify: Notify
     ) -> str:
@@ -382,7 +438,8 @@ class Assistant:
                 })
 
     async def _stream(
-        self, model: str, turn: list[Message], use_tools: bool
+        self, model: str, turn: list[Message], use_tools: bool,
+        picture: Picture | None = None,
     ) -> AsyncIterator[ChatChunk]:
         """One model call. Drops features that the model turns out not to support."""
         client = await self._get_client()
@@ -396,17 +453,10 @@ class Assistant:
         while True:
             can_act = self.toolbox is not None and model not in self._no_tools
             tools = self.toolbox.schemas() if can_act and use_tools else None
-            # At most about 500 tokens at the usual size, so the conversation keeps its room.
-            memories = self.memories.for_prompt(
-                str(turn[0]["content"]), settings.context_size // 16
-            ) if self.memories else []
-            system, *rest = self.conversation.build_prompt(
-                system_prompt(settings, datetime.now(), can_act, memories),
-                turn,
-                # The tool descriptions take about 1,500 tokens, the examples 300 to 400.
-                settings.context_size * 3 // 4 - (1800 if tools else 150),
+            messages = (
+                self._look_messages(turn, picture) if picture
+                else self._messages(turn, can_act, tools is not None)
             )
-            messages = [system, *examples(can_act, settings.sarcasm), *rest]
             try:
                 stream = client.chat(
                     model, messages, think=think, options=options, tools=tools,
@@ -424,3 +474,31 @@ class Assistant:
                     self._no_tools.add(model)
                 else:
                     raise
+
+    def _messages(self, turn: list[Message], can_act: bool, with_tools: bool) -> list[Message]:
+        settings = self.settings
+        # At most about 500 tokens at the usual size, so the conversation keeps its room.
+        memories = self.memories.for_prompt(
+            str(turn[0]["content"]), settings.context_size // 16
+        ) if self.memories else []
+        system, *rest = self.conversation.build_prompt(
+            system_prompt(settings, datetime.now(), can_act, memories),
+            turn,
+            # The tool descriptions take about 1,500 tokens, the examples 300 to 400.
+            settings.context_size * 3 // 4 - (1800 if with_tools else 150),
+        )
+        return [system, *examples(can_act, settings.sarcasm), *rest]
+
+    def _look_messages(self, turn: list[Message], picture: Picture) -> list[Message]:
+        settings = self.settings
+        question = {
+            "role": "user",
+            "content": f"{turn[0]['content']}\n\n(The picture shows {picture.shows}.)",
+        }
+        size = settings.context_size
+        messages = self.conversation.build_prompt(
+            look_prompt(settings, datetime.now()), [question],
+            size * 3 // 4 - max_pixels(size) // PIXELS_PER_TOKEN,
+        )
+        question["images"] = [base64.b64encode(picture.png).decode()]
+        return messages
