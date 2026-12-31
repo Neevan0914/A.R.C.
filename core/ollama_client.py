@@ -62,6 +62,13 @@ class OllamaClient:
         except (ValueError, KeyError, TypeError, AttributeError) as exc:
             raise OllamaError(f"The server at {self.host} is not Ollama.") from exc
 
+    async def unload(self, model: str) -> None:
+        """Free the memory the model uses now, instead of after ten minutes."""
+        try:
+            await self._http.post("/api/generate", json={"model": model, "keep_alive": 0})
+        except httpx.HTTPError as exc:
+            raise self._unavailable() from exc
+
     async def chat(
         self,
         model: str,

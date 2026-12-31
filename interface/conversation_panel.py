@@ -283,6 +283,13 @@ class ConversationPanel(QWidget):
         self._generating = False
         self._sync_button()
 
+    def say(self, text: str) -> None:
+        """Show a complete message from A.R.C. that isn't part of an AI reply."""
+        self._add(Message("assistant", text))
+
+    def show_spoken(self, text: str) -> None:
+        self._add(Message("user", text))
+
     def show_error(self, text: str) -> None:
         self._add(Message("error", text))
 

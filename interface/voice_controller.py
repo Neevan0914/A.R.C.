@@ -17,7 +17,9 @@ from enum import Enum
 from PySide6.QtCore import QObject, Signal
 
 from utils.async_runner import AsyncRunner
-from voice.audio import Microphone, Player
+from utils.memory import release_unused_memory
+from voice import clip_lines
+from voice.audio import AudioError, Microphone, Player
 from voice.engines import Engines, load_engines
 from voice.listener import Listener, ListenerEvents, Mode
 from voice.model_store import ModelError, ModelStore
@@ -73,6 +75,8 @@ class VoiceController(QObject):
         self._always = False
         self._mic = MicState.OFF
         self._closed = False
+        self._released = False  # while the speech models should stay out of memory
+        self._line_player = None  # plays a recorded line
         self._run: object | None = None
         self._engines_loaded.connect(self._on_engines)
         self._listener_stopped.connect(self._on_listener_stopped)
@@ -150,9 +154,38 @@ class VoiceController(QObject):
 
     def interrupt(self) -> None:
         self._sentences = None
+        if player := self._line_player:
+            player.stop()
         if self._speaker:
             self._speaker.interrupt()
             self.speaking.emit(False)
+
+    def play_line(self, key: str) -> None:
+        """Say a line that was recorded in advance. Needs no speech models."""
+        threading.Thread(
+            target=self._play_line, args=(key,), name="arc-line", daemon=True
+        ).start()
+
+    def _play_line(self, key: str) -> None:
+        player = self._line_player = self._player(self.levels.emit)
+        try:
+            player.play(*clip_lines.load(key))
+            player.idle.wait(timeout=10)
+        except (AudioError, OSError) as exc:
+            log.warning("The line could not be played: %s", exc)
+        finally:
+            player.close()
+
+    def release(self) -> None:
+        """Stop listening and free the memory of the speech models."""
+        self._released, self._always = True, False
+        self._pending.clear()
+        self.interrupt()
+        self._stop_listening()
+        if self._speaker:
+            self._speaker.close()
+        self._speaker = self._listener = None
+        release_unused_memory()
 
     def prepare_voice(self) -> None:
         """Load the models ahead of a spoken reply, or offer to download them."""
@@ -204,6 +237,7 @@ class VoiceController(QObject):
 
     def _when_ready(self, action: Callable[[], None]) -> None:
         """Run `action` once the speech models are loaded."""
+        self._released = False
         if self._speaker:
             action()
             return
@@ -229,7 +263,7 @@ class VoiceController(QObject):
     def _on_engines(self, engines: Engines | None) -> None:
         self._loading = False
         pending, self._pending = self._pending, []
-        if self._closed:
+        if self._closed or self._released:
             return
         if engines is None:
             self._set_mic(MicState.OFF)

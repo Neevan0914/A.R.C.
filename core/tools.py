@@ -33,6 +33,7 @@ class Tool:
     properties: dict = field(default_factory=dict)
     # Returns why an action needs confirmation, or None when it is safe.
     risk: Callable[..., str | None] = lambda **_: None
+    for_ai: bool = True  # False: only the app itself uses it, so the AI never sees it
 
     def schema(self) -> dict:
         return {
@@ -103,7 +104,7 @@ class ToolBox:
         self._ids = itertools.count(1)
 
     def schemas(self) -> list[dict]:
-        return [tool.schema() for tool in self._tools.values()]
+        return [tool.schema() for tool in self._tools.values() if tool.for_ai]
 
     async def execute(
         self, name: str, arguments: object, confirm: Confirm, notify: Notify

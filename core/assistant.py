@@ -127,6 +127,9 @@ class Assistant:
     async def list_models(self) -> list[str]:
         return await (await self._get_client()).list_models()
 
+    async def unload(self, model: str) -> None:
+        await (await self._get_client()).unload(model)
+
     async def ask(
         self, text: str, model: str, confirm: Confirm, notify: Notify
     ) -> AsyncIterator[ChatChunk]:

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from computer.apps import AppLauncher, find_best
+from computer.clips import ClipSaver
 from computer.files import FileFinder
 from computer.system_info import SystemMonitor
 from computer.web import clean_url, open_website, web_search
@@ -68,10 +69,12 @@ def build_tools(
     apps: AppLauncher | None = None,
     files: FileFinder | None = None,
     desktop: WindowsDesktop | None = None,
+    clips: ClipSaver | None = None,
 ) -> list[Tool]:
     apps = apps or AppLauncher()
     files = files or FileFinder()
     desktop = desktop or WindowsDesktop()
+    clips = clips or ClipSaver(desktop.press_save_replay)
     windows = WindowTools(desktop)
     monitor = SystemMonitor()
 
@@ -166,5 +169,12 @@ def build_tools(
             "Get the current CPU, memory and battery status.",
             system_info,
             lambda: "Check system status",
+        ),
+        Tool(
+            "save_clip",
+            "Save the last seconds of the game with NVIDIA Instant Replay.",
+            clips.save,
+            lambda: "Save a game clip",
+            for_ai=False,
         ),
     ]
