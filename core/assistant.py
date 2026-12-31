@@ -156,8 +156,6 @@ def system_prompt(
             "You cannot delete or change files, read what is in them, read web pages or hear "
             "the user. If asked, say you can't do that. Never offer or promise anything your "
             "tools can't do, such as installing apps or checking the Microsoft Store.",
-            "You see the screen only when the user says “look at my screen”. Suggest saying "
-            "that when they ask about something you can't see.",
         ]
     else:
         lines.append(
