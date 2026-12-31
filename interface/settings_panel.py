@@ -44,6 +44,7 @@ class SettingsPanel(QFrame):
         ):
             self.speak.addItem(name, value)
         self.always_listen = QCheckBox("Always listen for “Arc”")
+        self.clip_when_closed = QCheckBox("Listen for clips when I close A.R.C.")
         self.error = QLabel("", objectName="errorText")
         self.error.setWordWrap(True)
         self.error.hide()
@@ -78,6 +79,13 @@ class SettingsPanel(QFrame):
         form.addWidget(self._hint(
             "Keeps the microphone on. Speech is only processed on this computer, and "
             "anything that doesn't start with “Arc” is ignored."
+        ))
+        form.addSpacing(16)
+        form.addWidget(self.clip_when_closed)
+        form.addWidget(self._hint(
+            "For games. Closing the window frees the AI's memory and keeps only a small "
+            "listener on, for “Arc, clip that”. The clip comes from NVIDIA Instant Replay, "
+            "so turn that on too (Alt+Z). To quit, use the icon next to the clock."
         ))
         self._field(form, "Ollama address", self.host)
         form.addSpacing(10)
@@ -121,6 +129,7 @@ class SettingsPanel(QFrame):
         self.thinking.setChecked(settings.thinking)
         self.speak.setCurrentIndex(self.speak.findData(settings.speak_replies))
         self.always_listen.setChecked(settings.always_listen)
+        self.clip_when_closed.setChecked(settings.clip_when_closed)
         self.error.hide()
         self._open = True
         self.show()
@@ -165,6 +174,7 @@ class SettingsPanel(QFrame):
                 thinking=self.thinking.isChecked(),
                 always_listen=self.always_listen.isChecked(),
                 speak_replies=self.speak.currentData(),
+                clip_when_closed=self.clip_when_closed.isChecked(),
             )
         )
 

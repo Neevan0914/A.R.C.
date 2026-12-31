@@ -1,1 +1,4 @@
 *.bat -text
+voice/clip/*.txt -text
+*.onnx binary
+*.wav binary

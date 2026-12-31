@@ -59,6 +59,7 @@ class Settings:
     thinking: bool = False
     always_listen: bool = False
     speak_replies: str = "voice"
+    clip_when_closed: bool = False
 
     @classmethod
     def from_dict(cls, data: object) -> "Settings":
@@ -77,7 +78,7 @@ class Settings:
             settings.user_name = data["user_name"].strip()[:60]
         if data.get("context_size") in CONTEXT_SIZES:
             settings.context_size = data["context_size"]
-        for name in ("thinking", "always_listen"):
+        for name in ("thinking", "always_listen", "clip_when_closed"):
             if isinstance(data.get(name), bool):
                 setattr(settings, name, data[name])
         if data.get("speak_replies") in SPEAK_CHOICES:

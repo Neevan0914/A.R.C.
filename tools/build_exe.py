@@ -28,6 +28,7 @@ def main() -> None:
         "--name=ARC", "--onefile", "--windowed", "--noconfirm", "--clean",
         f"--icon={icon}",
         f"--add-data={ROOT / 'voice' / 'models.json'}:voice",
+        f"--add-data={ROOT / 'voice' / 'clip'}:voice/clip",
         f"--add-data={ROOT / 'interface' / 'assets'}:interface/assets",
         # Both load their own libraries, which PyInstaller can't see in the code.
         "--collect-all=sherpa_onnx",

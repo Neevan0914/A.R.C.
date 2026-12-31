@@ -30,6 +30,7 @@ class FakeOllama:
         # Tool calls to make, one list per request, before giving the normal reply.
         self.tool_rounds: list[list[tuple[str, dict]]] = []
         self.requests: list[dict] = []
+        self.unloaded: list[tuple] = []
         self.client_left = threading.Event()
         fake = self
 
@@ -49,6 +50,10 @@ class FakeOllama:
 
             def do_POST(self):
                 body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                if self.path == "/api/generate":
+                    fake.unloaded.append((body["model"], body["keep_alive"]))
+                    self.send_json(200, {"done": True, "done_reason": "unload"})
+                    return
                 fake.requests.append(body)
                 if body["think"] and not fake.supports_thinking:
                     self.send_json(400, {"error": '"m" does not support thinking'})
@@ -116,6 +121,8 @@ class FakeDesktop:
     def __init__(self) -> None:
         self.titles = ["Untitled - Notepad", "Spotify Premium"]
         self.log: list[tuple] = []
+        self.replay_on = True  # NVIDIA Instant Replay
+        self.videos: Path | None = None
 
     def windows(self):
         from computer.windows_api import Window
@@ -137,6 +144,12 @@ class FakeDesktop:
     def press_media_key(self, action, times=1):
         self.log.append(("key", action, times))
 
+    def press_save_replay(self):
+        self.log.append(("save replay",))
+        if self.replay_on:
+            (self.videos / "Some Game").mkdir(exist_ok=True)
+            (self.videos / "Some Game" / f"clip_{len(self.log)}.mp4").write_bytes(b"x")
+
 
 @pytest.fixture
 def desktop():
@@ -152,6 +165,7 @@ def started():
 @pytest.fixture
 def tools(desktop, started, tmp_path):
     from computer.apps import App, AppLauncher
+    from computer.clips import ClipSaver
     from computer.files import FileFinder
     from computer.toolset import build_tools
 
@@ -159,6 +173,8 @@ def tools(desktop, started, tmp_path):
     folder.mkdir()
     for name in ("Resume 2026.pdf", "resume-old.docx", "resume tool.exe", "notes.txt"):
         (folder / name).write_text("x")
+    desktop.videos = tmp_path / "Videos"
+    desktop.videos.mkdir()
     apps = [
         App("Google Chrome", "Chrome"), App("Notepad", "Notepad"), App("Spotify", "Spotify"),
         App("Windows PowerShell", "ps"), App("Visual Studio Code", "code"),
@@ -168,6 +184,7 @@ def tools(desktop, started, tmp_path):
         AppLauncher(lambda: apps, lambda app: started.append(app.name)),
         FileFinder([folder], lambda p: started.append(p.name), lambda p: started.append(p)),
         desktop,
+        ClipSaver(desktop.press_save_replay, lambda: [desktop.videos], wait_seconds=0.6),
     )
 
 
@@ -177,6 +194,8 @@ class FakeVoice:
     def __init__(self) -> None:
         self.heard: list[str] = []  # phrases that will be "spoken" to the microphone
         self.said: list[str] = []
+        self.played = 0
+        self.clip_heard = False  # "Arc, clip that", for the small listener
         self.hold = False  # keep "playing" until interrupted
         self.missing = []
         fake = self
@@ -205,6 +224,7 @@ class FakeVoice:
                 self.idle.set()
 
             def play(self, samples, rate):
+                fake.played += 1
                 self.idle.clear()
                 if not fake.hold:
                     self.idle.set()
@@ -270,7 +290,26 @@ def app():
 
 
 @pytest.fixture
-def window(app, ollama, tools, voice, tmp_path, capfd):
+def background(app, fake_voice, monkeypatch):
+    from functools import partial
+
+    from interface.background import Background
+    from interface.icon import app_icon
+    from voice.clip_listener import ClipListener
+
+    class Spotter:
+        def feed(self, block):
+            heard, fake_voice.clip_heard = fake_voice.clip_heard, False
+            return "clip" if heard else ""
+
+    monkeypatch.setattr(Background, "available", staticmethod(lambda: True))
+    return Background(
+        app_icon(), partial(ClipListener, microphone=fake_voice.microphone, spotter=Spotter)
+    )
+
+
+@pytest.fixture
+def window(app, ollama, tools, voice, background, tmp_path, capfd):
     from config.settings import Settings, SettingsStore
     from interface.main_window import MainWindow
     from interface.status_ring import AIState
@@ -278,10 +317,11 @@ def window(app, ollama, tools, voice, tmp_path, capfd):
 
     store = SettingsStore(tmp_path / "settings.json")
     store.save(Settings(host=ollama.host))
-    window = MainWindow(store, tools, voice)
+    window = MainWindow(store, tools, voice, background)
     window.show()
     wait_for(app, lambda: window.ring.state is AIState.READY)
     yield window
+    window._quitting = True
     window.close()
     # Qt only prints errors raised while drawing, so look for them here.
     assert "Error calling Python override" not in capfd.readouterr().err

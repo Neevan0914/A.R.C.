@@ -6,8 +6,9 @@ import logging
 import re
 
 from PySide6.QtCore import QSettings, Qt, QTimer
-from PySide6.QtGui import QKeySequence, QShortcut
+from PySide6.QtGui import QGuiApplication, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
+    QApplication,
     QFrame,
     QHBoxLayout,
     QLabel,
@@ -17,6 +18,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from computer.clips import is_clip_request
 from computer.system_info import SystemMonitor
 from config.settings import Settings, SettingsStore
 from core.assistant import pick_model
@@ -25,12 +27,15 @@ from core.tools import ConfirmRequest, Tool, ToolEvent, ToolStatus
 from interface.bridge import AssistantBridge
 from interface.confirm_card import ConfirmCard
 from interface.conversation_panel import ConversationPanel
+from interface.background import Background
 from interface.history_panel import HistoryPanel
+from interface.icon import app_icon
 from interface.settings_panel import SettingsPanel
 from interface.status_ring import AIState, StatusRing
 from interface.system_panel import SystemPanel
 from interface.voice_controller import MicState, VoiceController
 from interface.voice_setup_card import VoiceSetupCard
+from voice import clip_lines
 
 log = logging.getLogger(__name__)
 CHECK_INTERVAL_MS = 10_000
@@ -38,6 +43,11 @@ _STOP_WORDS = re.compile(
     r"(?:please )?(?:stop(?: talking| it)?|be quiet|quiet|shut up|cancel|never ?mind)[.!]*",
     re.IGNORECASE,
 )
+
+
+def _literal(text: str) -> str:
+    """Keeps the backslashes and underscores of a path from acting as Markdown."""
+    return re.sub(r"([\\`*_{}\[\]<>()#+\-.!|~])", r"\\\1", text)
 
 
 class Tagline(QLabel):
@@ -54,13 +64,18 @@ class Tagline(QLabel):
 
 class MainWindow(QMainWindow):
     def __init__(
-        self, store: SettingsStore, tools: list[Tool], voice: VoiceController | None = None
+        self, store: SettingsStore, tools: list[Tool], voice: VoiceController | None = None,
+        background: Background | None = None,
     ) -> None:
         super().__init__()
         self._store = store
         self.settings = store.load()
         self.bridge = AssistantBridge(self.settings, tools)
         self.voice = voice or VoiceController()
+        self.background = background or Background(app_icon())
+        self._clipping = False
+        self._clip_line = ""  # the latest line, so it isn't repeated
+        self._quitting = False
         self._by_voice = False  # whether the message being sent was spoken
         self._speak_reply = False
         self._speaking = False
@@ -188,6 +203,10 @@ class MainWindow(QMainWindow):
         self.voice.download_finished.connect(self._on_download_finished)
         self.voice_card.download_requested.connect(self.voice.download)
         self.voice_card.cancelled.connect(self.voice.cancel_download)
+        self.background.clip_requested.connect(self._save_clip)
+        self.background.open_requested.connect(self.come_to_front)
+        self.background.quit_requested.connect(self._quit)
+        self.bridge.acted.connect(self._on_acted)
         self.bridge.models_listed.connect(self._on_models)
         self.bridge.connection_failed.connect(self._on_offline)
         self.bridge.thinking.connect(self._on_thinking)
@@ -215,6 +234,8 @@ class MainWindow(QMainWindow):
     # Voice
 
     def _apply_voice_settings(self) -> None:
+        if self.background.active:
+            return
         self.voice.set_always(self.settings.always_listen)
         if self.settings.speak_replies == "always" and not self.settings.always_listen:
             self.voice.prepare_voice()
@@ -226,6 +247,11 @@ class MainWindow(QMainWindow):
             self._show_idle_state()
 
     def _on_command(self, text: str) -> None:
+        if is_clip_request(text):
+            self.voice.interrupt()
+            self.conversation.show_spoken(text)
+            self._save_clip()
+            return
         busy = self._request is not None or self._speaking
         self.voice.interrupt()
         if busy and _STOP_WORDS.fullmatch(text):
@@ -252,13 +278,54 @@ class MainWindow(QMainWindow):
         self.voice_card.finish()
         if complete:
             self._apply_voice_settings()
-            if not self.settings.always_listen:
+            if not self.settings.always_listen and not self.background.active:
                 self.voice.press_mic()
 
     def _stop(self) -> None:
         self.voice.interrupt()
         if self._request is not None:
             self.bridge.stop()
+
+    # Game clips
+
+    def _save_clip(self) -> None:
+        if not self._clipping:
+            self._clipping = True
+            self.bridge.act("save_clip")
+
+    def _on_acted(self, event: ToolEvent) -> None:
+        self.history.record(event)
+        if event.status not in (ToolStatus.DONE, ToolStatus.FAILED, ToolStatus.CANCELLED):
+            return
+        self._clipping = False
+        self.ring.set_compact(True)
+        if event.status is ToolStatus.DONE:
+            line = self._clip_line = clip_lines.pick(self._clip_line)
+            self.conversation.say(f"{clip_lines.LINES[line]}\n\n{_literal(event.detail)}")
+        else:
+            line = "failed"
+            self.conversation.show_error(event.detail)
+            if self.background.active:
+                self.background.notify(event.detail)
+        # Never talks over a reply. The text is there either way.
+        if self.settings.speak_replies != "never" and not self._speaking and not self._request:
+            self.voice.play_line(line)
+
+    def _go_to_background(self) -> None:
+        """Close the window, free what a game could use, and listen for clips only."""
+        QApplication.setQuitOnLastWindowClosed(False)
+        self._stop()
+        self._check_timer.stop()
+        self.hide()
+        self.voice.release()
+        self.background.start()
+        if self._model:
+            self.bridge.release_model(self._model)
+
+    def _quit(self) -> None:
+        self._quitting = True
+        self.close()
+        QApplication.quit()
 
     # Connection
 
@@ -302,6 +369,10 @@ class MainWindow(QMainWindow):
     # Replies
 
     def _ask(self, text: str) -> None:
+        if is_clip_request(text):
+            self.conversation.end_reply()
+            self._save_clip()
+            return
         self.ring.set_compact(True)
         self._answered = False
         self.voice.interrupt()
@@ -415,6 +486,12 @@ class MainWindow(QMainWindow):
         self._apply_voice_settings()
 
     def come_to_front(self) -> None:
+        if self.background.active:
+            self.background.stop()
+            QApplication.setQuitOnLastWindowClosed(True)
+            self._check_timer.start()
+            self._check_connection()
+            self._apply_voice_settings()
         self.setWindowState(self.windowState() & ~Qt.WindowState.WindowMinimized)
         self.show()
         self.raise_()
@@ -422,6 +499,13 @@ class MainWindow(QMainWindow):
 
     def closeEvent(self, event) -> None:
         self._layout.setValue("geometry", self.saveGeometry())
+        leaving = self._quitting or QGuiApplication.instance().isSavingSession()
+        if self.settings.clip_when_closed and self.background.available() and not leaving:
+            event.ignore()
+            if not self.background.active:
+                self._go_to_background()
+            return
+        self.background.stop()
         self._check_timer.stop()
         self.voice.shutdown()
         self.bridge.shutdown()

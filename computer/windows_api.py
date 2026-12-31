@@ -5,6 +5,7 @@ from __future__ import annotations
 import ctypes
 import os
 import sys
+import time
 from dataclasses import dataclass
 
 from core.tools import ToolError
@@ -21,7 +22,8 @@ MEDIA_KEYS = {
 _SHOW = {"minimize": 6, "maximize": 3, "restore": 9}
 _WM_CLOSE = 0x0010
 _KEY_EXTENDED, _KEY_UP = 1, 2
-_VK_MENU = 0x12
+_VK_MENU, _VK_F10 = 0x12, 0x79
+_SHORTCUT_BREAKERS = (0xA0, 0xA1, 0xA2, 0xA3, 0x5B, 0x5C)  # Shift, Ctrl and Windows
 
 
 @dataclass(frozen=True)
@@ -69,6 +71,9 @@ if sys.platform == "win32":
     _user32.keybd_event.argtypes = [
         wintypes.BYTE, wintypes.BYTE, wintypes.DWORD, ctypes.c_size_t,
     ]
+    _user32.MapVirtualKeyW.argtypes = [wintypes.UINT, wintypes.UINT]
+    _user32.GetAsyncKeyState.argtypes = [ctypes.c_int]
+    _user32.GetAsyncKeyState.restype = ctypes.c_short
     _dwmapi.DwmGetWindowAttribute.argtypes = [
         wintypes.HWND, wintypes.DWORD, ctypes.c_void_p, wintypes.DWORD,
     ]
@@ -143,6 +148,31 @@ class WindowsDesktop:
         for _ in range(times):
             _user32.keybd_event(MEDIA_KEYS[action], 0, _KEY_EXTENDED, 0)
             _user32.keybd_event(MEDIA_KEYS[action], 0, _KEY_EXTENDED | _KEY_UP, 0)
+
+    def press_save_replay(self) -> None:
+        """Press Alt+F10, which makes NVIDIA Instant Replay save its recording.
+
+        Players often hold Shift or Ctrl, and Alt+Shift+F10 would turn Instant Replay
+        off instead. So this waits for those keys, and lets go of them if it has to.
+        They aren't pressed again, because a key could then get stuck.
+        """
+        def held() -> list[int]:
+            return [k for k in _SHORTCUT_BREAKERS if _user32.GetAsyncKeyState(k) & 0x8000]
+
+        def key(code: int, flags: int = 0) -> None:
+            _user32.keybd_event(code, _user32.MapVirtualKeyW(code, 0), flags, 0)
+
+        deadline = time.monotonic() + 2
+        while held() and time.monotonic() < deadline:
+            time.sleep(0.02)
+        for code in held():
+            extended = _KEY_EXTENDED if code in (0xA3, 0x5B, 0x5C) else 0
+            key(code, _KEY_UP | extended)
+        key(_VK_MENU)
+        key(_VK_F10)
+        time.sleep(0.06)  # long enough for programs that only look now and then
+        key(_VK_F10, _KEY_UP)
+        key(_VK_MENU, _KEY_UP)
 
     @staticmethod
     def _check(window: Window) -> None:

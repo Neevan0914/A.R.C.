@@ -91,6 +91,8 @@ To remove the AI model too, run `ollama rm qwen3.5:4b`.
 | "The microphone could not be opened" | Connect a microphone. In Windows Settings, open Privacy & security > Microphone, and let desktop apps use it. |
 | A.R.C. doesn't react to "Arc" | Press the microphone first: it then also accepts words that sound like "Arc". Speak right after "Arc", in one go: "Arc, open Spotify". Check that the ring moves when you talk. If it doesn't, Windows is using another microphone: choose yours in Settings > System > Sound. |
 | A.R.C. hears itself | Use headphones, or lower the volume. |
+| "No new clip appeared" | Press Alt+Z and check that Instant Replay is on and that its save shortcut is Alt+F10. If the game runs as administrator, Windows blocks A.R.C. from pressing the shortcut. |
+| A.R.C. won't quit | It is still listening for clips. Right-click its icon next to the clock and choose **Quit**, or turn that off in Settings. |
 | Nothing opens | Run the two lines below and read the message they show. |
 
 ```powershell

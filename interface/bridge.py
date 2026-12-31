@@ -30,6 +30,7 @@ class AssistantBridge(QObject):
     text_received = Signal(int, str)
     tool_changed = Signal(int, object)  # ToolEvent
     confirm_needed = Signal(int, object)  # ConfirmRequest
+    acted = Signal(object)  # ToolEvent of an action the app started itself
     finished = Signal(int, object)  # the final ChatChunk
     stopped = Signal(int)
     failed = Signal(int, str)
@@ -37,7 +38,8 @@ class AssistantBridge(QObject):
     def __init__(self, settings: Settings, tools: list[Tool]) -> None:
         super().__init__()
         self._runner = AsyncRunner()
-        self._assistant = Assistant(settings, ToolBox(tools))
+        self._toolbox = ToolBox(tools)
+        self._assistant = Assistant(settings, self._toolbox)
         self._task: asyncio.Task | None = None
         # Starting, stopping and clearing happen strictly one after another.
         self._lock = asyncio.Lock()
@@ -55,6 +57,14 @@ class AssistantBridge(QObject):
 
     def stop(self) -> None:
         self._runner.submit(self._stop())
+
+    def act(self, tool: str) -> None:
+        """Run an action without the AI. It is refused if it needs confirmation."""
+        self._runner.submit(self._act(tool))
+
+    def release_model(self, model: str) -> None:
+        """Stop the reply and free the AI's graphics memory. The next question reloads it."""
+        self._runner.submit(self._release_model(model))
 
     def answer_confirmation(self, request: ConfirmRequest, confirmed: bool) -> None:
         self._runner.submit(self._answer_confirmation(request, confirmed))
@@ -123,6 +133,20 @@ class AssistantBridge(QObject):
         except Exception:
             log.exception("Reply failed")
             self.failed.emit(request_id, "Something went wrong. Details are in arc.log.")
+
+    async def _act(self, tool: str) -> None:
+        async def refuse(_: ConfirmRequest) -> bool:
+            return False
+
+        await self._toolbox.execute(tool, {}, refuse, self.acted.emit)
+
+    async def _release_model(self, model: str) -> None:
+        async with self._lock:
+            await self._cancel_reply()
+            try:
+                await self._assistant.unload(model)
+            except OllamaError as exc:
+                log.info("The AI model was not unloaded: %s", exc)
 
     async def _answer_confirmation(self, request: ConfirmRequest, confirmed: bool) -> None:
         # Compared by identity: a late click must not answer a newer question.

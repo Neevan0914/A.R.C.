@@ -15,6 +15,8 @@ def run() -> int:
         from PySide6.QtGui import QIcon
 
         from interface import theme
+        from voice import clip_lines
+        from voice.clip_listener import ClipSpotter
         from voice.engines import load_engines
         from voice.model_store import ModelStore
 
@@ -25,6 +27,9 @@ def run() -> int:
         for name in ("mic.svg", "mic-on.svg", "check.svg", "chevron.svg"):
             if QIcon(theme.asset(name)).pixmap(24, 24).isNull():
                 raise RuntimeError(f"{name} can't be shown")
+        ClipSpotter().feed(clip_lines.load("good")[0])
+        for key in clip_lines.LINES:
+            clip_lines.load(key)
         store = ModelStore()
         if store.missing():
             log.info("Self-test: the speech models are not downloaded, so they were not tested")

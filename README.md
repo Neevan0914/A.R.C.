@@ -11,6 +11,7 @@
 - Live CPU, memory and battery readings.
 - Computer control, by asking in your own words (see below).
 - Voice: talk to A.R.C., and it answers aloud (see below).
+- Game clips: say "Arc, clip that" to keep the last seconds of a game (see below).
 - A command history that lists every action, and whether it worked.
 - An animated ring that shows what the AI is really doing: for example processing, thinking, acting or responding.
 - Settings for the model, your name, conversation memory, thinking and the Ollama address.
@@ -38,6 +39,21 @@ In Settings you can have it always listen for "Arc" (off by default), and choose
 
 Your speech is processed on your computer and is never sent anywhere or saved. The speech models use the processor, so the graphics card stays free for the AI model. They take about 1 GB of memory once you first use voice. Sensitive actions always need clicks to confirm, never just your voice.
 
+## Game clips
+
+Say "Arc, clip that" and the last seconds of your game are saved as a video. A.R.C. then gives its opinion, such as "It wasn't that good, but sure."
+
+A.R.C. doesn't record anything itself. It asks **NVIDIA Instant Replay**, which already does this on the graphics card's own video encoder, with the game's sound. Set it up once:
+
+1. Press Alt+Z to open NVIDIA's overlay and turn on **Instant Replay**. This keeps recording the last seconds until you turn it off.
+2. In its settings, set the replay length to 15 or 30 seconds. That length decides how long every clip is.
+3. Keep its save shortcut on Alt+F10, because that is what A.R.C. presses.
+4. In A.R.C.'s Settings, turn on **Listen for clips when I close A.R.C.** (off by default).
+
+Now close A.R.C.'s window before you play. It moves to an icon next to the clock and unloads the AI model and the full speech models. What stays is a 5 MB listener that only knows "Arc, clip that" and used about 1.5% of one processor core in testing. Click the icon to open A.R.C. again, or right-click it to save a clip or quit.
+
+With the window open, "Arc, clip that" works like any other command, and you can also type it. A.R.C. only says a clip was saved once the new file is there.
+
 ## Install
 
 You need Windows 11, [Python 3.11 or newer](https://www.python.org/downloads/) and [Ollama](https://ollama.com/download). Follow the **[install guide](docs/INSTALL.md)**, which also covers updating, uninstalling and fixing problems.
@@ -48,8 +64,8 @@ You need Windows 11, [Python 3.11 or newer](https://www.python.org/downloads/) a
 |---|---|
 | `main.py` | Starts the app |
 | `core/` | The AI brain: Ollama client, conversation memory, tool checks and confirmations |
-| `computer/` | The actions: apps, files, websites, windows, media, system information |
-| `voice/` | Listening, the "Arc" trigger, speech recognition and speech |
+| `computer/` | The actions: apps, files, websites, windows, media, game clips, system information |
+| `voice/` | Listening, the "Arc" trigger, speech recognition and speech, and the small listener for games |
 | `interface/` | The PySide6 window |
 | `config/` | Settings |
 | `utils/` | Background tasks and logging |
@@ -73,4 +89,4 @@ To build the single-file version, `dist\ARC.exe`:
 
 ## Credits
 
-Speech recognition: [Parakeet TDT 0.6B v2](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v2) by NVIDIA (CC BY 4.0). Voice: [Supertonic 3](https://huggingface.co/Supertone/supertonic-3) by Supertone (OpenRAIL). Speech detection: [Silero VAD](https://github.com/snakers4/silero-vad). All run through [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx).
+Speech recognition: [Parakeet TDT 0.6B v2](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v2) by NVIDIA (CC BY 4.0). Voice: [Supertonic 3](https://huggingface.co/Supertone/supertonic-3) by Supertone (OpenRAIL). Speech detection: [Silero VAD](https://github.com/snakers4/silero-vad). Game listener: [Zipformer keyword spotter](https://github.com/k2-fsa/sherpa-onnx/releases/tag/kws-models) by k2-fsa (Apache 2.0). All run through [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx).
