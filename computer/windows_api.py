@@ -128,6 +128,25 @@ class WindowsDesktop:
         return process.value
 
     @staticmethod
+    def in_front() -> tuple[str, str]:
+        """The program file and the title of the window that is being used, or "" and "".
+
+        Cheap enough to ask every few seconds during a game. A.R.C.'s own window counts
+        as none, because reading its title from another thread could make both wait.
+        """
+        handle, process = _user32.GetForegroundWindow(), wintypes.DWORD()
+        _user32.GetWindowThreadProcessId(handle, ctypes.byref(process))
+        if not process.value or process.value == os.getpid():
+            return "", ""
+        try:
+            path = psutil.Process(process.value).exe()
+        except (psutil.Error, OSError):
+            return "", ""
+        buffer = ctypes.create_unicode_buffer(200)
+        _user32.GetWindowTextW(handle, buffer, 200)
+        return path, buffer.value
+
+    @staticmethod
     def _cloaked(handle) -> bool:
         """Suspended Store apps keep invisible windows that report as visible."""
         value = wintypes.DWORD()

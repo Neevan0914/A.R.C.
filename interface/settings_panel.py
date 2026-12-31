@@ -19,10 +19,12 @@ from PySide6.QtWidgets import (
 
 from config.settings import CONTEXT_SIZES, MAX_ROUTINES, Routine, Settings, normalize_host
 from core.memories import Memory
+from core.playtime import Playtime
 from interface.app_checks import AppChecks
 from interface.memory_page import MemoryPage
 from interface.routine_editor import RoutineEditor, app_picker, hint
 from interface.sarcasm_slider import SarcasmSlider
+from interface.stats_page import StatsPage
 
 PANEL_WIDTH = 320
 
@@ -31,6 +33,8 @@ class SettingsPanel(QFrame):
     saved = Signal(object)  # Settings
     routines_changed = Signal(list)  # saved at once, apart from the other settings
     memories_deleted = Signal(list)  # their ids; this happens at once too
+    stats_opened = Signal()
+    playtime_deleted = Signal(list)  # names of games; at once too
     teach_requested = Signal()
     forget_requested = Signal()
 
@@ -63,6 +67,14 @@ class SettingsPanel(QFrame):
         self.forget_button.clicked.connect(self.forget_requested)
         self.set_taught(False)
         self.clip_when_closed = QCheckBox("Listen for clips when I close A.R.C.")
+        self.count_playtime = QComboBox()
+        for value, name in (
+            ("open", "While A.R.C. is running"), ("always", "Also when I close A.R.C."),
+            ("off", "Never"),
+        ):
+            self.count_playtime.addItem(name, value)
+        self.stats_button = QPushButton("See my gaming stats")
+        self.stats_button.clicked.connect(self._show_stats)
         self.game = app_picker()
         self.closes = AppChecks()
         self.routines: list[Routine] = []
@@ -158,6 +170,12 @@ class SettingsPanel(QFrame):
         form.addSpacing(10)
         form.addWidget(QLabel("Game mode closes"))
         form.addWidget(self.closes)
+        self._field(
+            form, "Count how long I play", self.count_playtime,
+            "Ask “Arc, how long have I played today?”. If it also counts when closed, A.R.C. "
+            "stays next to the clock with the microphone off, and uses little memory.",
+        )
+        form.addWidget(self.stats_button)
         self._field(form, "Ollama address", self.host)
         form.addSpacing(10)
         form.addWidget(self.error)
@@ -187,6 +205,10 @@ class SettingsPanel(QFrame):
         self.memory_page.closed.connect(self._leave_memories)
         self.memory_page.deleted.connect(self.memories_deleted)
         self.pages.addWidget(self.memory_page)
+        self.stats_page = StatsPage()
+        self.stats_page.closed.connect(self._leave_stats)
+        self.stats_page.deleted.connect(self.playtime_deleted)
+        self.pages.addWidget(self.stats_page)
         outer.addWidget(self.pages, alignment=Qt.AlignmentFlag.AlignLeft)
 
         self._slide = QPropertyAnimation(self, b"maximumWidth", self)
@@ -215,6 +237,9 @@ class SettingsPanel(QFrame):
         self.speak.setCurrentIndex(self.speak.findData(settings.speak_replies))
         self.always_listen.setChecked(settings.always_listen)
         self.clip_when_closed.setChecked(settings.clip_when_closed)
+        self.count_playtime.setCurrentIndex(
+            self.count_playtime.findData(settings.count_playtime)
+        )
         self._fill_games(settings.game, [], [])
         self.closes.fill(settings.game_close, [])
         self.set_routines(settings.routines)
@@ -284,6 +309,20 @@ class SettingsPanel(QFrame):
         self.memory_button.setEnabled(bool(self.memory_page.rows))
         self.memory_button.setFocus()
 
+    # Gaming stats
+
+    def set_playtime(self, playtime: Playtime) -> None:
+        self.stats_page.show_playtime(playtime)
+
+    def _show_stats(self) -> None:
+        self.stats_opened.emit()  # to show the latest numbers
+        self.stats_page.open()
+        self.pages.setCurrentWidget(self.stats_page)
+
+    def _leave_stats(self) -> None:
+        self.pages.setCurrentIndex(0)
+        self.stats_button.setFocus()
+
     # Routines
 
     def set_routines(self, routines: list[Routine]) -> None:
@@ -341,6 +380,7 @@ class SettingsPanel(QFrame):
                 always_listen=self.always_listen.isChecked(),
                 speak_replies=self.speak.currentData(),
                 clip_when_closed=self.clip_when_closed.isChecked(),
+                count_playtime=self.count_playtime.currentData(),
                 game=self.game.currentData() or "",
                 game_close=self.closes.chosen(),
                 routines=self.routines,

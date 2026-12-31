@@ -22,6 +22,7 @@ from PySide6.QtWidgets import (
 )
 
 from computer.clips import is_clip_request
+from computer.games import GameSpotter
 from computer.music import MusicPlayer
 from computer.screen import TakePicture
 from computer.system_info import SystemMonitor
@@ -30,8 +31,10 @@ from config.settings import Routine, Settings, SettingsStore
 from core import tone
 from core.assistant import pick_model
 from core.game_mode import GameMode
+from core.gaming_stats import GamingStats, session_summary
 from core.memories import Memories
 from core.ollama_client import ChatChunk
+from core.playtime import Playtime
 from core.reminders import LATE, TIMER, Reminder, Reminders
 from core.routines import Routines
 from core.tools import ConfirmRequest, Tool, ToolError, ToolEvent, ToolStatus
@@ -87,6 +90,7 @@ class MainWindow(QMainWindow):
         game: GameMode | None = None, routines: Routines | None = None,
         reminders: Reminders | None = None, weather: Weather | None = None,
         memories: Memories | None = None, camera: TakePicture | None = None,
+        playtime: Playtime | None = None,
     ) -> None:
         super().__init__()
         self._store = store
@@ -98,10 +102,15 @@ class MainWindow(QMainWindow):
         )
         self.reminders = reminders or Reminders(store.path.with_name("reminders.json"))
         self.memories = memories or Memories(store.path.with_name("memories.json"))
+        spotter = GameSpotter(game.desktop)
+        self.playtime = playtime or Playtime(
+            store.path.with_name("playtime.json"), lambda: spotter.look(self.settings.game)
+        )
+        game.summary = lambda since: session_summary(self.playtime, since)
         self._unspoken: list[tuple[Reminder, str]] = []  # due, but not said aloud yet
         self.bridge = AssistantBridge(
             self.settings, tools, game, routines, self.reminders, weather or Weather(),
-            self.memories, camera,
+            self.memories, camera, GamingStats(self.playtime),
         )
         self.voice = voice or VoiceController()
         self.background = background or Background(app_icon())
@@ -143,6 +152,7 @@ class MainWindow(QMainWindow):
         self._show_reminders()
         self.conversation.box.setFocus()
         self._apply_voice_settings()
+        self._count_playtime()
 
     def _build(self) -> None:
         header = QFrame(objectName="header")
@@ -255,6 +265,8 @@ class MainWindow(QMainWindow):
         self.voice.lesson_progress.connect(self.teach_card.set_progress)
         self.voice.lesson_finished.connect(self._on_lesson_finished)
         self.settings_panel.memories_deleted.connect(self._delete_memories)
+        self.settings_panel.stats_opened.connect(self._show_playtime)
+        self.settings_panel.playtime_deleted.connect(self._delete_playtime)
         self.voice_card.cancelled.connect(self.voice.cancel_download)
         self.reminder_panel.cancelled.connect(self._cancel_reminder)
         self.background.clip_requested.connect(self._save_clip)
@@ -446,7 +458,12 @@ class MainWindow(QMainWindow):
     @property
     def _only_waited(self) -> bool:
         """Whether A.R.C. was closed and only kept running for its reminders."""
-        return self.background.active and not self.settings.clip_when_closed
+        return self.background.active and not self._stays
+
+    @property
+    def _stays(self) -> bool:
+        """Whether closing the window leaves A.R.C. running until it is told to quit."""
+        return self.settings.clip_when_closed or self.settings.count_playtime == "always"
 
     def _quit_if_done(self) -> None:
         if self._only_waited and not self.reminders.waiting():
@@ -468,7 +485,7 @@ class MainWindow(QMainWindow):
 
     def _go_to_background(self) -> None:
         """Close the window and free what a game could use. What stays is the small
-        listener for clips, if that is on, and the reminders."""
+        listener for clips, if that is on, counting playtime, and the reminders."""
         QApplication.setQuitOnLastWindowClosed(False)
         self._stop()
         self._check_timer.stop()
@@ -477,7 +494,10 @@ class MainWindow(QMainWindow):
         self.voice.release(
             [r.announcement() for r in waiting] if self.settings.speak_replies != "never" else []
         )
-        self.background.start(self.settings.clip_when_closed)
+        if self.settings.count_playtime == "always":
+            self.background.start(self.settings.clip_when_closed, "counting how long you play")
+        else:
+            self.background.start(self.settings.clip_when_closed)
         if self._model:
             self.bridge.release_model(self._model)
 
@@ -658,6 +678,7 @@ class MainWindow(QMainWindow):
         self.settings = settings
         tone.set_level(settings.sarcasm)
         self.bridge.apply_settings(settings)
+        self._count_playtime()
         return ""
 
     def _save_settings(self, settings: Settings) -> None:
@@ -682,6 +703,24 @@ class MainWindow(QMainWindow):
         self.settings_panel.set_memories(self.memories.all())
         self.settings_panel.memory_page.show_error(problem)
 
+    def _count_playtime(self) -> None:
+        if self.settings.count_playtime == "off":
+            self.playtime.stop()
+        else:
+            self.playtime.start()
+
+    def _show_playtime(self) -> None:
+        self.settings_panel.set_playtime(self.playtime)
+
+    def _delete_playtime(self, names: list[str]) -> None:
+        problem = ""
+        try:
+            self.playtime.remove(names)
+        except ToolError as exc:
+            problem = str(exc)
+        self._show_playtime()
+        self.settings_panel.stats_page.show_error(problem)
+
     def come_to_front(self) -> None:
         if self.background.active:
             self.background.stop()
@@ -701,7 +740,7 @@ class MainWindow(QMainWindow):
     def closeEvent(self, event) -> None:
         self._layout.setValue("geometry", self.saveGeometry())
         leaving = self._quitting or QGuiApplication.instance().isSavingSession()
-        stay = self.settings.clip_when_closed or self.reminders.waiting()
+        stay = self._stays or self.reminders.waiting()
         if stay and self.background.available() and not leaving:
             event.ignore()
             if not self.background.active:
@@ -711,6 +750,7 @@ class MainWindow(QMainWindow):
         self._check_timer.stop()
         self._due_timer.stop()
         self._linger.stop()
+        self.playtime.stop()
         self.voice.shutdown()
         self.bridge.shutdown()
         super().closeEvent(event)

@@ -84,6 +84,7 @@ def test_a_name_without_mode_works_both_ways():
 @pytest.mark.parametrize("name", [
     "", "!!", "Game time", "game over", "clip that", "Why is my game lagging", "home work",
     "Homework routine", "stop", "list my routines",
+    "my gaming stats", "How long have I played",
 ])
 def test_names_that_are_refused(name):
     assert name_problem(name, [HOMEWORK])

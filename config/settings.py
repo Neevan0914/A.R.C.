@@ -19,6 +19,7 @@ CONTEXT_SIZES = (4096, 8192, 16384, 32768)
 MAX_ROUTINES = 50
 SARCASM_LEVELS = ("Perfect butler", "Dry wit", "Sarcastic", "Merciless")
 DEFAULT_SARCASM = 1
+PLAYTIME_CHOICES = ("open", "always", "off")  # "open": while A.R.C. is running anyway
 SPEAK_CHOICES = ("voice", "always", "never")  # "voice": when spoken to
 
 
@@ -100,6 +101,7 @@ class Settings:
     speak_replies: str = "voice"
     sarcasm: int = DEFAULT_SARCASM  # an index of SARCASM_LEVELS
     clip_when_closed: bool = False
+    count_playtime: str = "open"
     game: str = ""  # the name of the game that game mode opens
     game_close: list[str] = field(default_factory=list)  # programs such as chrome.exe
     routines: list[Routine] = field(default_factory=list)
@@ -128,6 +130,8 @@ class Settings:
                 setattr(settings, name, data[name])
         if data.get("speak_replies") in SPEAK_CHOICES:
             settings.speak_replies = data["speak_replies"]
+        if data.get("count_playtime") in PLAYTIME_CHOICES:
+            settings.count_playtime = data["count_playtime"]
         if type(data.get("sarcasm")) is int and 0 <= data["sarcasm"] < len(SARCASM_LEVELS):
             settings.sarcasm = data["sarcasm"]
         if isinstance(data.get("game"), str):

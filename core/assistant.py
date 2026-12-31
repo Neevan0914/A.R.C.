@@ -13,6 +13,7 @@ from config.settings import DEFAULT_SARCASM, Settings
 from core.briefing import TOOL as BRIEFING_TOOL, greeting, is_briefing_request
 from core.conversation import Conversation, Message
 from core.game_mode import GameMode, find_phrase
+from core.gaming_stats import GamingStats
 from core.memories import Memories, MemoryRequest, as_reminder
 from core.ollama_client import ChatChunk, OllamaClient, OllamaError
 from core.performance import TOOL as PERFORMANCE_TOOL, is_lag_question
@@ -212,7 +213,7 @@ class Assistant:
         self, settings: Settings, toolbox: ToolBox | None = None,
         game: GameMode | None = None, routines: Routines | None = None,
         reminders: Reminders | None = None, memories: Memories | None = None,
-        camera: TakePicture | None = None,
+        camera: TakePicture | None = None, stats: GamingStats | None = None,
     ) -> None:
         self.settings = settings
         self.toolbox = toolbox
@@ -220,6 +221,7 @@ class Assistant:
         self.routines = routines
         self.reminders = reminders
         self.memories = memories
+        self.stats = stats
         self._take_picture = camera or Camera().take
         self.conversation = Conversation()
         self._client: OllamaClient | None = None
@@ -279,12 +281,13 @@ class Assistant:
                 return
         turn: list[Message] = [{"role": "user", "content": text}]
         briefing = is_briefing_request(text)
-        if self.toolbox and (briefing or is_lag_question(text)):
+        stats = self.stats.tool_for(text) if self.stats else None
+        if self.toolbox and (briefing or stats or is_lag_question(text)):
             # Answered without the AI, which would take memory from the game. It does see
             # what happened, so that "close it, then" or "do I need an umbrella?" makes
             # sense afterwards.
-            tool = BRIEFING_TOOL if briefing else PERFORMANCE_TOOL
-            result = await self.toolbox.execute(tool, {}, confirm, notify)
+            tool = BRIEFING_TOOL if briefing else stats.name if stats else PERFORMANCE_TOOL
+            result = await self.toolbox.execute(stats or tool, {}, confirm, notify)
             said = result.removeprefix("FAILED. ")
             if briefing:
                 said = f"{greeting(datetime.now(), self.settings.user_name)}\n\n{said}"

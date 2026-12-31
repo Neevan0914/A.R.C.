@@ -41,15 +41,18 @@ _WINDOWS_PARTS = {
 }
 _AI_PROGRAMS = {"ollama.exe", "ollama app.exe", "ollama_llama_server.exe", "llama-server.exe"}
 # Programs that use the graphics card, or are installed where games are, but aren't one.
-_NOT_GAMES = {
+NOT_GAMES = {
     "chrome.exe", "msedge.exe", "msedgewebview2.exe", "firefox.exe", "opera.exe", "brave.exe",
     "vivaldi.exe", "arc.exe", "discord.exe", "spotify.exe", "steam.exe", "steamwebhelper.exe",
     "epicgameslauncher.exe", "epicwebhelper.exe", "obs64.exe", "vlc.exe", "code.exe",
     "wallpaper32.exe", "wallpaper64.exe", "nvidia app.exe", "nvidia overlay.exe",
     "ms-teams.exe", "whatsapp.exe", "riotclientservices.exe", "battle.net.exe", "eadesktop.exe",
 }
-_GAME_FOLDERS = re.compile(
-    r"\\(?:steamapps\\common|epic games(?!\\launcher)|xboxgames|riot games)\\", re.IGNORECASE
+# Where launchers install games, each in a folder with the game's name.
+GAME_FOLDERS = re.compile(
+    r"\\(?:steamapps\\common|epic games(?!\\(?:launcher\\|epic online|ue_))|xboxgames"
+    r"|riot games(?!\\riot client\\)|ea games|gog games|gog galaxy\\games"
+    r"|ubisoft game launcher\\games)\\([^\\]+)\\", re.IGNORECASE
 )
 
 
@@ -269,9 +272,9 @@ def find_game(programs: dict[str, Program], paths: dict[str, str], open_now: set
     """The program that is most likely the game, or ""."""
     best, best_score = "", 0.0
     for name, program in programs.items():
-        if program.kind != APP or name in _NOT_GAMES or name not in open_now:
+        if program.kind != APP or name in NOT_GAMES or name not in open_now:
             continue
-        installed_as_game = bool(_GAME_FOLDERS.search(paths.get(name, "")))
+        installed_as_game = bool(GAME_FOLDERS.search(paths.get(name, "")))
         if installed_as_game or program.gpu >= 15:
             score = 1000 * installed_as_game + program.gpu + 1
             if score > best_score:

@@ -37,6 +37,10 @@ _SENSITIVE = re.compile(
 )
 
 
+class NotFound(ToolError):
+    """Nothing has that name."""
+
+
 @dataclass(frozen=True)
 class App:
     name: str
@@ -94,7 +98,7 @@ def find_best(query: str, names: list[str]) -> str:
         if matches:
             options = ", ".join(sorted(matches, key=len)[:6])
             raise ToolError(f"“{query}” could mean more than one thing: {options}.")
-    raise ToolError(f"Nothing called “{query}” was found.")
+    raise NotFound(f"Nothing called “{query}” was found.")
 
 
 class AppLauncher:
