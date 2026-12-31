@@ -15,6 +15,10 @@ BLUE = "#3b82f6"
 AMBER = "#f2b65a"
 RED = "#f2727f"
 
+def asset(name: str) -> str:
+    return f"{_ASSETS}/{name}"
+
+
 FONTS = ["Segoe UI Variable Text", "Segoe UI", "Inter", "Noto Sans"]
 
 STYLESHEET = f"""
@@ -46,6 +50,9 @@ QLabel {{ background: transparent; }}
 QTextBrowser {{
     background: transparent; border: none; selection-background-color: {BLUE};
 }}
+
+QPushButton#mic {{ padding: 0; }}
+QPushButton#mic:checked {{ background: {CYAN}; border-color: {CYAN}; }}
 
 #composer {{ background: {PANEL}; border: 1px solid {BORDER}; border-radius: 12px; }}
 #composer[focused="true"] {{ border-color: {CYAN}; }}

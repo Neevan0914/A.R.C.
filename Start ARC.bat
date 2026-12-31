@@ -8,7 +8,7 @@ py -m venv .venv
 if errorlevel 1 goto failed
 
 :check
-".venv\Scripts\python.exe" -c "import PySide6.QtWidgets, httpx, psutil" >nul 2>nul
+".venv\Scripts\python.exe" -c "import PySide6.QtWidgets, httpx, psutil, numpy, sherpa_onnx, sounddevice" >nul 2>nul
 if not errorlevel 1 goto run
 echo Installing what A.R.C. needs. This can take a few minutes.
 ".venv\Scripts\python.exe" -m pip install -r requirements.txt

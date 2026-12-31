@@ -6,45 +6,10 @@ from PySide6.QtCore import Qt
 from PySide6.QtTest import QTest
 
 from computer.system_info import SystemMonitor, SystemSnapshot
-from config.settings import Settings, SettingsStore
-from interface.main_window import MainWindow
+from conftest import chat_in
+from config.settings import Settings
 from interface.status_ring import AIState
-from main import create_app
-
-
-@pytest.fixture(scope="session")
-def app():
-    return create_app(["arc"])
-
-
-def wait_for(app, condition, timeout=8.0):
-    deadline = time.monotonic() + timeout
-    while not condition():
-        assert time.monotonic() < deadline, "timed out"
-        app.processEvents()
-        time.sleep(0.005)
-
-
-@pytest.fixture
-def window(app, ollama, tools, tmp_path, capfd):
-    store = SettingsStore(tmp_path / "settings.json")
-    store.save(Settings(host=ollama.host))
-    window = MainWindow(store, tools)
-    window.show()
-    wait_for(app, lambda: window.ring.state is AIState.READY)
-    yield window
-    window.close()
-    # Qt only prints errors raised while drawing, so look for them here.
-    assert "Error calling Python override" not in capfd.readouterr().err
-
-
-def send(window, text):
-    QTest.keyClicks(window.conversation.box, text)
-    QTest.keyClick(window.conversation.box, Qt.Key.Key_Return)
-
-
-def shown(window):
-    return [(m.role, m.text) for m in window.conversation.messages()]
+from ui_helpers import send, shown, wait_for
 
 
 def test_chat(app, window, ollama):
@@ -107,7 +72,7 @@ def test_new_chat_during_a_reply_forgets_everything(app, window, ollama):
     send(window, "hello")
     wait_for(app, lambda: window.ring.state is AIState.READY)
     assert shown(window) == [("user", "hello"), ("assistant", "fresh")]
-    assert [m["content"] for m in ollama.requests[-1]["messages"][1:]] == ["hello"]
+    assert chat_in(ollama.requests[-1]["messages"]) == ["hello"]
 
 
 def test_offline_then_recovers(app, window, ollama):
@@ -241,4 +206,33 @@ def test_new_message_waits_for_a_slow_stop(app, window, ollama, monkeypatch):
     ollama.reply, ollama.delay = ["fresh"], 0
     send(window, "hello")
     wait_for(app, lambda: window.ring.state is AIState.READY)
-    assert [m["content"] for m in ollama.requests[-1]["messages"][1:]] == ["hello"]
+    assert chat_in(ollama.requests[-1]["messages"]) == ["hello"]
+
+
+def test_window_size_is_remembered(app, window, tools, voice):
+    from interface.main_window import MainWindow
+
+    # Only the height: the test screen is narrower than the window's minimum width.
+    window.resize(window.width(), 650)
+    window.close()
+    again = MainWindow(window._store, tools, voice)
+    assert again.height() == 650
+    again.close()
+
+
+def test_second_start_shows_the_first_window(app, tmp_path):
+    from utils.single_instance import SingleInstance
+
+    first, second, shown_again = SingleInstance(tmp_path), SingleInstance(tmp_path), []
+    first.show_requested.connect(lambda: shown_again.append(True))
+    assert first.is_first()
+    assert not second.is_first()
+    wait_for(app, lambda: shown_again)
+
+
+def test_icon_is_drawn_at_every_size(app):
+    from interface.icon import app_icon
+
+    for size in (16, 32, 256):
+        image = app_icon().pixmap(size, size).toImage()
+        assert image.pixelColor(size // 2, size // 2).name() == "#3fd0ee"

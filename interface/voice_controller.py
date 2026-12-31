@@ -1,0 +1,286 @@
+"""Connects the microphone and the voice to the interface.
+
+Audio and speech models run on their own threads. Everything they report
+reaches the interface as Qt signals.
+"""
+
+from __future__ import annotations
+
+import logging
+import re
+import threading
+from collections import deque
+from collections.abc import Callable
+from concurrent.futures import Future
+from enum import Enum
+
+from PySide6.QtCore import QObject, Signal
+
+from utils.async_runner import AsyncRunner
+from voice.audio import Microphone, Player
+from voice.engines import Engines, load_engines
+from voice.listener import Listener, ListenerEvents, Mode
+from voice.model_store import ModelError, ModelStore
+from voice.speaker import Speaker, SpeakerEvents
+from voice.spoken_text import SentenceStream
+
+log = logging.getLogger(__name__)
+
+
+class MicState(Enum):
+    OFF = "Microphone off"
+    PREPARING = "Getting the microphone ready"
+    ONCE = "Listening"
+    ALWAYS = "Listening for “Arc”"
+
+
+def _words(text: str) -> list[str]:
+    return re.findall(r"\w+", text.casefold())
+
+
+class VoiceController(QObject):
+    mic_changed = Signal(object)  # MicState
+    levels = Signal(list)
+    hearing = Signal(bool)
+    triggered = Signal()
+    command = Signal(str)
+    ignored = Signal(str)  # only after the mic button, never when always listening
+    speaking = Signal(bool)
+    failed = Signal(str)
+    setup_needed = Signal(int)  # download size in bytes
+    download_progress = Signal(float)  # 0 to 1
+    download_finished = Signal(bool)
+
+    _engines_loaded = Signal(object)  # Engines, or None when loading failed
+    _listener_stopped = Signal(object, str)
+
+    def __init__(
+        self, store: ModelStore | None = None,
+        load: Callable[..., Engines] = load_engines,
+        microphone=Microphone, player=Player,
+    ) -> None:
+        super().__init__()
+        self._store = store or ModelStore()
+        self._load, self._microphone, self._player = load, microphone, player
+        self._runner = AsyncRunner()
+        self._download: Future | None = None
+        self._loading = False
+        self._listener: Listener | None = None
+        self._speaker: Speaker | None = None
+        self._sentences: SentenceStream | None = None
+        self._pending: list[Callable[[], None]] = []
+        self._recent: deque[str] = deque(maxlen=12)  # what was said aloud lately
+        self._always = False
+        self._mic = MicState.OFF
+        self._closed = False
+        self._run: object | None = None
+        self._engines_loaded.connect(self._on_engines)
+        self._listener_stopped.connect(self._on_listener_stopped)
+
+    @property
+    def mic(self) -> MicState:
+        return self._mic
+
+    # Microphone
+
+    def press_mic(self) -> None:
+        """The mic button: listen for one command, or cancel that."""
+        self.interrupt()
+        if self._mic in (MicState.ONCE, MicState.PREPARING):
+            self._pending.clear()
+            self._stop_listening()
+        else:
+            self._when_ready(lambda: self._listen(Mode.ONCE))
+
+    def set_always(self, enabled: bool) -> None:
+        self._always = enabled
+        if enabled and self._mic is MicState.OFF:
+            self._when_ready(self._resume)
+        elif not enabled and self._mic is MicState.ALWAYS:
+            self._stop_listening()
+
+    def _resume(self) -> None:
+        if self._always and self._mic in (MicState.OFF, MicState.PREPARING):
+            self._listen(Mode.ALWAYS)
+        elif self._mic is MicState.PREPARING:
+            self._set_mic(MicState.OFF)
+
+    def _listen(self, mode: Mode) -> None:
+        self._listener.stop()
+        self._set_mic(MicState.ONCE if mode is Mode.ONCE else MicState.ALWAYS)
+        self._run = object()  # tells this run's end apart from an older one's
+        self._listener.start(mode)
+
+    def _stop_listening(self) -> None:
+        self._run = None
+        if self._listener:
+            self._listener.stop()
+        self._set_mic(MicState.OFF)
+        self._resume()
+
+    def _on_listener_stopped(self, run: object, error: str) -> None:
+        if run is None or run is not self._run:
+            return
+        self._set_mic(MicState.OFF)
+        if error:
+            self._always = False  # Retrying on a broken microphone would only repeat it.
+            self.failed.emit(error)
+        else:
+            self._resume()
+
+    def _set_mic(self, state: MicState) -> None:
+        if state is not self._mic:
+            self._mic = state
+            self.mic_changed.emit(state)
+
+    # Speaking
+
+    def begin_reply(self) -> None:
+        self._sentences = SentenceStream()
+
+    def feed(self, text: str) -> None:
+        if self._sentences and self._speaker:
+            self._say(self._sentences.feed(text))
+
+    def end_reply(self) -> None:
+        if self._sentences and self._speaker:
+            self._say(self._sentences.finish())
+            self._speaker.finish()
+        self._sentences = None
+
+    def interrupt(self) -> None:
+        self._sentences = None
+        if self._speaker:
+            self._speaker.interrupt()
+            self.speaking.emit(False)
+
+    def prepare_voice(self) -> None:
+        """Load the models ahead of a spoken reply, or offer to download them."""
+        self._when_ready(lambda: None)
+
+    def _say(self, sentences: list[str]) -> None:
+        for sentence in sentences:
+            self._recent.append(sentence)
+            self._speaker.say(sentence)
+
+    def _is_echo(self, text: str) -> bool:
+        """Whether the microphone only heard A.R.C.'s own voice."""
+        if self._speaker is None or not self._recent:
+            return False
+        said, heard = set(_words(" ".join(self._recent))), _words(text)
+        return len(heard) >= 3 and sum(w in said for w in heard) >= 0.8 * len(heard)
+
+    # Models
+
+    def download(self) -> None:
+        if self._download is None or self._download.done():
+            self._download = self._runner.submit(self._run_download())
+
+    def cancel_download(self) -> None:
+        if self._download:
+            self._download.cancel()
+
+    async def _run_download(self) -> None:
+        last = -1.0
+
+        def progress(done: int, total: int) -> None:
+            nonlocal last
+            fraction = done / total if total else 1.0
+            if fraction - last >= 0.002 or fraction >= 1:
+                last = fraction
+                self.download_progress.emit(fraction)
+
+        complete = False
+        try:
+            await self._store.download(progress)
+            complete = True
+        except ModelError as exc:
+            self.failed.emit(str(exc))
+        except Exception:
+            log.exception("Model download failed")
+            self.failed.emit("The download failed. Details are in arc.log.")
+        finally:
+            self.download_finished.emit(complete)
+
+    def _when_ready(self, action: Callable[[], None]) -> None:
+        """Run `action` once the speech models are loaded."""
+        if self._speaker:
+            action()
+            return
+        missing = self._store.missing()
+        if missing:
+            self.setup_needed.emit(sum(file.size for file in missing))
+            return
+        self._pending.append(action)
+        self._set_mic(MicState.PREPARING)
+        if not self._loading:
+            self._loading = True
+            threading.Thread(target=self._load_engines, name="arc-models", daemon=True).start()
+
+    def _load_engines(self) -> None:
+        try:
+            engines = self._load(self._store.folder)
+        except Exception:
+            log.exception("Loading the speech models failed")
+            engines = None
+        if not self._closed:
+            self._engines_loaded.emit(engines)
+
+    def _on_engines(self, engines: Engines | None) -> None:
+        self._loading = False
+        pending, self._pending = self._pending, []
+        if self._closed:
+            return
+        if engines is None:
+            self._set_mic(MicState.OFF)
+            self.failed.emit("The speech models could not be loaded. Details are in arc.log.")
+            return
+        self._speaker = Speaker(
+            engines.synthesizer,
+            SpeakerEvents(
+                self.levels.emit, lambda: self.speaking.emit(True), self._on_spoken
+            ),
+            self._player,
+        )
+        self._listener = Listener(
+            engines.detector, engines.recognizer,
+            ListenerEvents(
+                levels=self.levels.emit,
+                hearing=self.hearing.emit,
+                triggered=self.triggered.emit,
+                command=self._on_command,
+                ignored=self._on_ignored,
+                stopped=lambda error: self._listener_stopped.emit(self._run, error),
+            ),
+            self._microphone,
+        )
+        for action in pending:
+            action()
+        if self._mic is MicState.PREPARING:
+            self._set_mic(MicState.OFF)
+            self._resume()
+
+    # These two run on the listening thread. Signals carry them to the interface.
+
+    def _on_command(self, text: str) -> None:
+        if self._is_echo(text) and self._mic is MicState.ALWAYS:
+            return
+        self.command.emit(text)
+
+    def _on_ignored(self, text: str) -> None:
+        if self._mic is MicState.ONCE:
+            self.ignored.emit(text)
+
+    def _on_spoken(self, error: str) -> None:
+        self.speaking.emit(False)
+        if error:
+            self.failed.emit(error)
+
+    def shutdown(self) -> None:
+        self._closed = True
+        self._run = None
+        if self._listener:
+            self._listener.stop()
+        if self._speaker:
+            self._speaker.close()
+        self._runner.stop()

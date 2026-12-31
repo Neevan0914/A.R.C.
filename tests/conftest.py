@@ -99,6 +99,17 @@ class FakeOllama:
         self.server.server_close()
 
 
+def chat_in(messages: list[dict]) -> list[str]:
+    """What was said in the real conversation, without the instructions and examples."""
+    from core.assistant import examples
+
+    for can_act in (True, False):
+        shown = examples(can_act)
+        if messages[1:1 + len(shown)] == shown:
+            return [m["content"] for m in messages[1 + len(shown):]]
+    raise AssertionError("The examples are missing")
+
+
 class FakeDesktop:
     """Records window and media actions instead of doing them."""
 
@@ -160,8 +171,117 @@ def tools(desktop, started, tmp_path):
     )
 
 
+class FakeVoice:
+    """Stands in for the microphone, the speech engines and the speakers."""
+
+    def __init__(self) -> None:
+        self.heard: list[str] = []  # phrases that will be "spoken" to the microphone
+        self.said: list[str] = []
+        self.hold = False  # keep "playing" until interrupted
+        self.missing = []
+        fake = self
+
+        class Microphone:
+            active = True
+
+            def __init__(self, on_block):
+                self._on_block, self._done = on_block, threading.Event()
+
+            def start(self):
+                threading.Thread(target=self._run, daemon=True).start()
+
+            def _run(self):
+                import numpy as np
+
+                while not self._done.wait(0.01):
+                    self._on_block(np.zeros(512, dtype=np.float32))
+
+            def stop(self):
+                self._done.set()
+
+        class Player:
+            def __init__(self, on_levels):
+                self.idle = threading.Event()
+                self.idle.set()
+
+            def play(self, samples, rate):
+                self.idle.clear()
+                if not fake.hold:
+                    self.idle.set()
+
+            def stop(self):
+                self.idle.set()
+
+            close = stop
+
+        self.microphone, self.player = Microphone, Player
+
+    # Detector
+    speaking = False
+
+    def reset(self):
+        pass
+
+    def feed(self, block):
+        return [block] if self.heard else []
+
+    # Recognizer
+    def transcribe(self, samples, lean=3.0):
+        return self.heard.pop(0)
+
+    # Synthesizer
+    def speak(self, text, cancelled):
+        import numpy as np
+
+        self.said.append(text)
+        return np.ones(8), 16000
+
+
+@pytest.fixture
+def fake_voice():
+    return FakeVoice()
+
+
+@pytest.fixture
+def voice(fake_voice, tmp_path):
+    from interface.voice_controller import VoiceController
+    from voice.engines import Engines
+    from voice.model_store import ModelStore
+
+    store = ModelStore(tmp_path / "models", fake_voice.missing)
+    return VoiceController(
+        store, lambda _: Engines(fake_voice, fake_voice, fake_voice),
+        fake_voice.microphone, fake_voice.player,
+    )
+
+
 @pytest.fixture
 def ollama():
     fake = FakeOllama()
     yield fake
     fake.close()
+
+
+@pytest.fixture(scope="session")
+def app():
+    from main import create_app
+
+    return create_app(["arc"])
+
+
+@pytest.fixture
+def window(app, ollama, tools, voice, tmp_path, capfd):
+    from config.settings import Settings, SettingsStore
+    from interface.main_window import MainWindow
+    from interface.status_ring import AIState
+    from ui_helpers import wait_for
+
+    store = SettingsStore(tmp_path / "settings.json")
+    store.save(Settings(host=ollama.host))
+    window = MainWindow(store, tools, voice)
+    window.show()
+    wait_for(app, lambda: window.ring.state is AIState.READY)
+    yield window
+    window.close()
+    # Qt only prints errors raised while drawing, so look for them here.
+    assert "Error calling Python override" not in capfd.readouterr().err
