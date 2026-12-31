@@ -6,7 +6,7 @@ import logging
 import queue
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from enum import Enum
 from typing import Protocol
@@ -14,11 +14,13 @@ from typing import Protocol
 import numpy as np
 
 from voice.audio import MIC_BLOCK, MIC_RATE, AudioError, Microphone, spectrum
-from voice.trigger import find_command
+from voice.taught import Lesson, TaughtArc
+from voice.trigger import find_command, find_taught
 
 log = logging.getLogger(__name__)
 
 NO_SPEECH_SECONDS = 8.0  # how long the mic button waits for speech
+LESSON_SECONDS = 20.0  # how long a lesson waits for the next "Arc"
 AFTER_TRIGGER_SECONDS = 8.0  # how long a lone "Arc" waits for the command
 
 
@@ -40,6 +42,7 @@ class Recognizer(Protocol):
 class Mode(Enum):
     ONCE = "once"  # after the mic button: one command, then off
     ALWAYS = "always"  # until it is switched off
+    LEARN = "learn"  # collects how the user says "Arc"
 
 
 @dataclass
@@ -52,16 +55,18 @@ class ListenerEvents:
     command: Callable[[str], None]
     ignored: Callable[[str], None]  # speech that did not start with "Arc"
     stopped: Callable[[str], None]  # listening ended, with an error or ""
+    taken: Callable[[int, str], None]  # good takes of a lesson, and what was wrong with this one
 
 
 class Listener:
     def __init__(
         self, detector: SpeechDetector, recognizer: Recognizer, events: ListenerEvents,
-        microphone=Microphone,
+        microphone=Microphone, taught: TaughtArc | None = None,
     ) -> None:
         self._detector, self._recognizer = detector, recognizer
         self._events = events
         self._make_microphone = microphone
+        self.taught = taught  # may be replaced while listening
         self._thread: threading.Thread | None = None
         self._stop = threading.Event()
 
@@ -99,7 +104,10 @@ class Listener:
         try:
             self._detector.reset()
             microphone.start()
-            self._listen(mode, stop, blocks, microphone)
+            if mode is Mode.LEARN:
+                self._learn(stop, blocks, microphone)
+            else:
+                self._listen(mode, stop, blocks, microphone)
         except AudioError as exc:
             error = str(exc)
         except Exception:
@@ -110,10 +118,9 @@ class Listener:
             self._events.hearing(False)
             self._events.stopped(error)
 
-    def _listen(self, mode, stop, blocks, microphone) -> None:
+    def _hear(self, stop, blocks, microphone) -> Iterator[tuple[list[np.ndarray], bool]]:
+        """After each block: the utterances that ended, and whether someone is speaking."""
         speaking = False
-        triggered_until = 0.0
-        deadline = time.monotonic() + NO_SPEECH_SECONDS
         while not stop.is_set():
             try:
                 block = blocks.get(timeout=1.0)
@@ -126,9 +133,37 @@ class Listener:
             if self._detector.speaking != speaking:
                 speaking = not speaking
                 self._events.hearing(speaking)
+            yield utterances, speaking
+
+    def _learn(self, stop, blocks, microphone) -> None:
+        lesson = Lesson()
+        deadline = time.monotonic() + LESSON_SECONDS
+        for utterances, speaking in self._hear(stop, blocks, microphone):
+            for samples in utterances:
+                problem = lesson.add(samples)
+                if stop.is_set():
+                    return
+                if lesson.result:
+                    self.taught = lesson.result
+                self._events.taken(lesson.count, problem)
+                if lesson.result:
+                    return
+                if lesson.failed:
+                    raise AudioError(
+                        "I couldn't find five that sounded alike. Try again somewhere quieter."
+                    )
+            if utterances or speaking:
+                deadline = time.monotonic() + LESSON_SECONDS
+            elif time.monotonic() > deadline:
+                raise AudioError("I didn't hear anything. Check your microphone and try again.")
+
+    def _listen(self, mode, stop, blocks, microphone) -> None:
+        triggered_until = 0.0
+        deadline = time.monotonic() + NO_SPEECH_SECONDS
+        for utterances, speaking in self._hear(stop, blocks, microphone):
             for samples in utterances:
                 text = self._recognizer.transcribe(samples).strip()
-                if stop.is_set() or not text:
+                if stop.is_set() or not (text or self.taught):
                     continue
                 command = find_command(
                     text, expected=mode is Mode.ONCE,
@@ -136,8 +171,16 @@ class Listener:
                         self._recognizer.transcribe(samples, lean)
                     ) is not None,
                 )
-                if command is None and time.monotonic() < triggered_until:
-                    command = text
+                if command is None:
+                    if self.taught:
+                        command = find_taught(
+                            text, samples, self.taught, self._recognizer.transcribe,
+                            expected=mode is Mode.ONCE,
+                        )
+                    if text and not command and time.monotonic() < triggered_until:
+                        command = text
+                if command is None and not text:
+                    continue
                 if command:
                     triggered_until = 0.0
                     self._events.command(command)

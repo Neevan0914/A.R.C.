@@ -133,7 +133,7 @@ def listen(script, phrases, mode=Mode.ONCE, until=lambda log: log and log[-1][0]
         return lambda *args: log.append((name, *args))
 
     events = ListenerEvents(lambda _: None, lambda _: None, note("triggered"),
-                            note("command"), note("ignored"), note("stopped"))
+                            note("command"), note("ignored"), note("stopped"), note("taken"))
     mic = type("Mic", (FakeMic,), {"script": script})
     listener = Listener(FakeEars(*phrases), FakeEars(*phrases), events, mic)
     listener.start(mode)

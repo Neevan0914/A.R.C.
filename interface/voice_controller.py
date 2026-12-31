@@ -25,6 +25,7 @@ from voice.listener import Listener, ListenerEvents, Mode
 from voice.model_store import ModelError, ModelStore
 from voice.speaker import Speaker, SpeakerEvents
 from voice.spoken_text import SentenceStream
+from voice.taught import TaughtStore
 
 log = logging.getLogger(__name__)
 
@@ -34,6 +35,12 @@ class MicState(Enum):
     PREPARING = "Getting the microphone ready"
     ONCE = "Listening"
     ALWAYS = "Listening for “Arc”"
+    LEARNING = "Learning “Arc”"
+
+
+_STATES = {
+    Mode.ONCE: MicState.ONCE, Mode.ALWAYS: MicState.ALWAYS, Mode.LEARN: MicState.LEARNING,
+}
 
 
 def _words(text: str) -> list[str]:
@@ -50,6 +57,8 @@ class VoiceController(QObject):
     speaking = Signal(bool)
     failed = Signal(str)
     setup_needed = Signal(int)  # download size in bytes
+    lesson_progress = Signal(int, str)  # good takes so far, and what was wrong with the last
+    lesson_finished = Signal(str)  # with an error or ""; not sent when it was cancelled
     download_progress = Signal(float)  # 0 to 1
     download_finished = Signal(bool)
 
@@ -59,10 +68,11 @@ class VoiceController(QObject):
     def __init__(
         self, store: ModelStore | None = None,
         load: Callable[..., Engines] = load_engines,
-        microphone=Microphone, player=Player,
+        microphone=Microphone, player=Player, taught: TaughtStore | None = None,
     ) -> None:
         super().__init__()
         self._store = store or ModelStore()
+        self._taught = taught or TaughtStore()
         self._load, self._microphone, self._player = load, microphone, player
         self._runner = AsyncRunner()
         self._download: Future | None = None
@@ -90,11 +100,30 @@ class VoiceController(QObject):
     def press_mic(self) -> None:
         """The mic button: listen for one command, or cancel that."""
         self.interrupt()
-        if self._mic in (MicState.ONCE, MicState.PREPARING):
+        if self._mic in (MicState.ONCE, MicState.PREPARING, MicState.LEARNING):
             self._pending.clear()
             self._stop_listening()
         else:
             self._when_ready(lambda: self._listen(Mode.ONCE))
+
+    def teach(self) -> None:
+        """Learn how the user says "Arc"."""
+        self.interrupt()
+        self._when_ready(lambda: self._listen(Mode.LEARN))
+
+    def cancel_lesson(self) -> None:
+        if self._mic is MicState.LEARNING:
+            self._stop_listening()
+
+    @property
+    def is_taught(self) -> bool:
+        return self._taught.exists()
+
+    def forget(self) -> None:
+        """Raises OSError when the file can't be deleted."""
+        self._taught.delete()
+        if self._listener:
+            self._listener.taught = None
 
     def set_always(self, enabled: bool) -> None:
         self._always = enabled
@@ -111,7 +140,7 @@ class VoiceController(QObject):
 
     def _listen(self, mode: Mode) -> None:
         self._listener.stop()
-        self._set_mic(MicState.ONCE if mode is Mode.ONCE else MicState.ALWAYS)
+        self._set_mic(_STATES[mode])
         self._run = object()  # tells this run's end apart from an older one's
         self._listener.start(mode)
 
@@ -125,12 +154,23 @@ class VoiceController(QObject):
     def _on_listener_stopped(self, run: object, error: str) -> None:
         if run is None or run is not self._run:
             return
+        if self._mic is MicState.LEARNING:
+            self.lesson_finished.emit(error or self._save_lesson())
+            error = ""
         self._set_mic(MicState.OFF)
         if error:
             self._always = False  # Retrying on a broken microphone would only repeat it.
             self.failed.emit(error)
         else:
             self._resume()
+
+    def _save_lesson(self) -> str:
+        try:
+            self._taught.save(self._listener.taught)
+        except OSError as exc:
+            log.error("Could not save how the user says Arc: %s", exc)
+            return "I learned it, but couldn't save it, so I'll forget it when I close."
+        return ""
 
     def _set_mic(self, state: MicState) -> None:
         if state is not self._mic:
@@ -140,6 +180,7 @@ class VoiceController(QObject):
     # Speaking
 
     def begin_reply(self) -> None:
+        self.cancel_lesson()  # or it would hear A.R.C. itself
         self._sentences = SentenceStream()
 
     def feed(self, text: str) -> None:
@@ -285,8 +326,9 @@ class VoiceController(QObject):
                 command=self._on_command,
                 ignored=self._on_ignored,
                 stopped=lambda error: self._listener_stopped.emit(self._run, error),
+                taken=self.lesson_progress.emit,
             ),
-            self._microphone,
+            self._microphone, self._taught.load(),
         )
         for action in pending:
             action()

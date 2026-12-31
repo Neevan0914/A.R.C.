@@ -27,6 +27,8 @@ PANEL_WIDTH = 320
 class SettingsPanel(QFrame):
     saved = Signal(object)  # Settings
     routines_changed = Signal(list)  # saved at once, apart from the other settings
+    teach_requested = Signal()
+    forget_requested = Signal()
 
     def __init__(self) -> None:
         super().__init__(objectName="settingsPanel")
@@ -48,6 +50,11 @@ class SettingsPanel(QFrame):
         ):
             self.speak.addItem(name, value)
         self.always_listen = QCheckBox("Always listen for “Arc”")
+        self.teach_button = QPushButton()
+        self.teach_button.clicked.connect(self.teach_requested)
+        self.forget_button = QPushButton("Forget it")
+        self.forget_button.clicked.connect(self.forget_requested)
+        self.set_taught(False)
         self.clip_when_closed = QCheckBox("Listen for clips when I close A.R.C.")
         self.game = app_picker()
         self.closes = AppChecks()
@@ -92,6 +99,16 @@ class SettingsPanel(QFrame):
             "Keeps the microphone on. Speech is only processed on this computer, and "
             "anything that doesn't start with “Arc” is ignored."
         ))
+        form.addSpacing(16)
+        form.addWidget(QLabel("How you say “Arc”"))
+        form.addWidget(hint(
+            "If A.R.C. often misses it, say it five times and it learns your way. Your "
+            "recordings aren't kept, only the pattern of the sound."
+        ))
+        teach_row = QHBoxLayout()
+        teach_row.addWidget(self.teach_button, 1)
+        teach_row.addWidget(self.forget_button)
+        form.addLayout(teach_row)
         form.addSpacing(16)
         form.addWidget(self.clip_when_closed)
         form.addWidget(hint(
@@ -214,6 +231,10 @@ class SettingsPanel(QFrame):
             for name in group:
                 self.game.addItem(name, name)
         self.game.setCurrentIndex(self.game.findData(selected))
+
+    def set_taught(self, taught: bool) -> None:
+        self.teach_button.setText("Teach it again" if taught else "Teach A.R.C. my “Arc”")
+        self.forget_button.setVisible(taught)
 
     # Routines
 
