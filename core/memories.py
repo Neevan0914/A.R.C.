@@ -69,13 +69,21 @@ _LEAD = (
 _KEEP = (
     r"(?:remember|memori[sz]e|(?:keep|bear) in mind"
     r"|(?:don['’]?t|do not|never)(?: you)?(?: ever)?(?: let me)? forget"
-    r"|(?:make|take) (?:a )?(?:mental )?note(?: of)?|note(?= that\b))"
+    r"|(?:make|take) (?:a )?(?:mental )?note(?: of)?|note(?= that\b)"
+    r"|for future reference|(?:i want you to )?know(?=.* for (?:later|next time|the future)$))"
 )
 _SAVE = re.compile(
     rf"(?P<lead>{_LEAD})(?:(?P<keep>{_KEEP})(?: for (?:me|later|next time|the future))?"
     # "Remind" that was meant as, or heard instead of, "remember".
     r"|remind(?= (?:that |my |our |the )(?!.* to ).*\b(?:is|are)\b))"
     r"\b[\s,:]*(?P<rest>.*)", re.I | re.S,
+)
+# "My cat is called Milo, remember that."
+_SAVE_AFTER = re.compile(
+    rf"(?P<rest>(?:my|our|the|i|we|i['’]m|i['’]ve|[\w-]+['’]s)\b.+?)(?:\s*[,.;!]\s*|\s+(?:and|so)\s+){_LEAD}"
+    r"(?:(?:remember|memori[sz]e|save|don['’]?t forget|do not forget) (?:that|it|this)"
+    r"|keep (?:that|it|this) in (?:mind|(?:your )?memory))(?: for (?:me|later|next time))?",
+    re.I | re.S,
 )
 _THAT = re.compile(r"(?:(?:this|the following)\b\s*(?:[,:]\s*|$))?(?:that\b[\s,:]*)?", re.I)
 # Reminiscing, and questions such as "remember when we won?"
@@ -228,6 +236,9 @@ def find_memory_request(text: str) -> MemoryRequest | None:
         if re.match(r"to\b|me\b|you\b", rest, re.I) or not key_words(rest):
             return None
         return MemoryRequest("forget", rest)
+    after = _SAVE_AFTER.fullmatch(text)
+    if after and not asks and _VERB.search(after["rest"]) and not _SAVE.match(text):
+        return MemoryRequest("save", after["rest"])
     match = _SAVE.fullmatch(text)
     if not match or as_reminder(text):
         return None
@@ -239,6 +250,7 @@ def find_memory_request(text: str) -> MemoryRequest | None:
     unclear = rest.lower() in ("", "this", "it", "that")
     if asks and (not match["lead"] or unclear or _ONLY_A_NAME.fullmatch(rest)):
         return None  # "Remember my locker code?" asks for it.
+    rest = re.sub(r"[\s,]+for (?:later|next time|the future)$", "", rest, flags=re.I)
     if unclear and not re.match("remember|memori", match["keep"] or "", re.I):
         return None  # "Don't forget it!"
     if unclear or _ONLY_A_NAME.fullmatch(rest) and not _VERB.search(rest):

@@ -132,6 +132,8 @@ Say or type any of these:
 
 To see and delete everything, open Settings and press **See and delete** under **What A.R.C. remembers**. It holds up to 200 things.
 
+Use the word "remember" when you want something saved. If you put it in a way A.R.C. doesn't recognise, the AI may answer "noted" without saving it. When it did save something, **Remember something** appears in the command history.
+
 A.R.C. only saves what you ask it to. It never picks things up from a conversation by itself, and the AI can't add, change or delete anything. A new code, password, birthday, address or favorite takes the place of the old one, and A.R.C. says so. When you say "tomorrow", it adds the date, so it still makes sense later.
 
 **Remember or remind?** "Remember" keeps a fact, "remind me" speaks up at a time. "Remember to eat at 5" is something to do, so it becomes a reminder. A fact such as "remember my exam is tomorrow at 9" is saved, but A.R.C. won't bring it up by itself.

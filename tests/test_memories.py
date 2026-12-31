@@ -51,6 +51,11 @@ def texts(memories):
     ("remember to always call me Captain", "always call me Captain"),
     ("remember to call me Captain", "call me Captain"),
     ("and remember my bike is red", "my bike is red"),
+    ("my locker code is upstairs, remember that", LOCKER),
+    ("my locker code is upstairs. Please don't forget that.", LOCKER),
+    ("my locker code is upstairs, keep that in your memory for later", LOCKER),
+    ("I want you to know that my locker code is upstairs, for later", LOCKER),
+    ("for future reference, my locker code is upstairs", LOCKER),
     ("remind my locker code is upstairs", LOCKER),  # misheard, or a slip of the tongue
 ])
 def test_saving(said, saved):
@@ -78,7 +83,7 @@ def test_things_to_do_are_reminders(said, meant):
     "remember my locker code?", "can you remember my birthday?", "do you remember my locker code?",
     "remember when we won that game", "remember that time we lost", "remember what I said",
     "remember me", "don't forget it", "don't forget that!", "I can't remember my password",
-    "I'll remember that", "forget to eat", "forget about it", "clear my memory",
+    "I'll remember that", "I can't, remember that?", "I can't remember it", "forget to eat", "forget about it", "clear my memory",
     "delete my homework file", "what's using my memory?", "what do you know about Minecraft",
     "I forgot my locker code",
 ])
