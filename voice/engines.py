@@ -87,8 +87,6 @@ class ParakeetRecognizer:
             "".join(f"{line.split()[0]}\t{-i}\n" for i, line in enumerate(pieces)),
             encoding="utf-8", newline="\n",
         )
-        words = folder / "words.txt"
-        words.write_text("Arc\n", encoding="utf-8", newline="\n")
         self._recognizer = sherpa_onnx.OfflineRecognizer.from_transducer(
             encoder=str(folder / "encoder.int8.onnx"),
             decoder=str(folder / "decoder.int8.onnx"),
@@ -97,14 +95,17 @@ class ParakeetRecognizer:
             num_threads=4,
             model_type="nemo_transducer",
             decoding_method="modified_beam_search",
-            hotwords_file=str(words),
             hotwords_score=self.LEAN,
             modeling_unit="bpe",
             bpe_vocab=str(vocabulary),
         )
 
-    def transcribe(self, samples: np.ndarray, lean: float = LEAN) -> str:
-        stream = self._recognizer.create_stream(hotwords=f"Arc :{lean}")
+    def transcribe(self, samples: np.ndarray, lean: float | None = LEAN) -> str:
+        if lean is None:
+            stream = self._recognizer.create_stream()
+        else:
+            # Listing the usual lean as well matters: a stronger one alone hears less.
+            stream = self._recognizer.create_stream(hotwords=f"Arc :{lean}/Arc :{self.LEAN}")
         # A little silence keeps the first and last words from being cut off.
         quiet = np.zeros(MIC_RATE // 4, dtype=np.float32)
         stream.accept_waveform(MIC_RATE, np.concatenate([quiet, samples, quiet]))

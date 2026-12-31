@@ -14,7 +14,7 @@ from interface.voice_controller import MicState
 from test_voice import listen
 from ui_helpers import send, shown, wait_for
 from voice import listener
-from voice.dictation import clean, find_dictation, split_stop
+from voice.dictation import clean, find_dictation, split_stop, without_lean
 from voice.listener import Mode
 from voice.trigger import find_command
 
@@ -115,6 +115,25 @@ def test_words_are_text_and_never_commands(monkeypatch, mode):
 def test_a_pause_inside_arc_stop(monkeypatch):
     said, _ = dictate(monkeypatch, [1, 2, 3, 1, 4, 3], ["Arc.", "Hello.", "One.", "Stop."])
     assert said == ["Arc. Hello.", "One."]
+
+
+def test_words_that_only_sound_like_arc_are_kept(monkeypatch):
+    said, _ = dictate(monkeypatch, [1, 2, 3, 4], [
+        ("Arc starts at four.", "Art class starts at four."), ("Arc.", "Hawk."), "Hello.",
+        ("The Arc was full. Arc, stop.", "The ark was full. Ark, stop!"),
+    ])
+    assert said == ["Art class starts at four.", "Hawk. Hello.", "The ark was full."]
+
+
+@pytest.mark.parametrize("words, plain, result", [
+    ("Look, an Arc", "Look, an ark stopped.", "Look, an ark"),
+    ("Arc starts at 4.", "Art class starts at 4. Ark, stop.", "Art class starts at 4."),
+    ("Draw an Arc now", "Draw an arc now, ark stop", "Draw an arc now"),
+    ("Two Arcs, an Arc", "", "Two Arcs, an Arc"),
+    ("We'll march on", "We will march on", "We'll march on"),
+])
+def test_without_lean(words, plain, result):
+    assert without_lean(words, plain) == result
 
 
 def test_a_lone_arc_ends_it_sooner(monkeypatch):

@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from difflib import SequenceMatcher
 
 from core.game_mode import CALL
 from voice.trigger import find_command
@@ -111,3 +112,33 @@ def split_stop(text: str) -> tuple[str, bool]:
     if match := _TAIL.search(text):
         return text[:match.start()].rstrip(" ,"), True
     return text, False
+
+
+_ARC = re.compile(r"arcs?", re.IGNORECASE)
+
+
+def has_arc(text: str) -> bool:
+    return any(_ARC.fullmatch(_bare(word)) for word in text.split())
+
+
+def without_lean(words: str, plain: str) -> str:
+    """`words` with every "Arc" replaced by what `plain` has in that place. `plain` is a
+    neutral listen to the same speech, which goes on with the "Arc, stop" that ended it."""
+    ours, theirs = words.split(), plain.split()
+    result = []
+    for _, start, end, other, other_end in SequenceMatcher(
+        None, [_bare(w) for w in ours], [_bare(w) for w in theirs], autojunk=False
+    ).get_opcodes():
+        mine, heard = ours[start:end], theirs[other:other_end]
+        if not has_arc(" ".join(mine)):
+            result += mine
+        elif end < len(ours):  # the same stretch of speech, so take all of it
+            result += heard or mine
+        else:  # what was heard may include the "Arc, stop"
+            heard += mine[len(heard):]
+            result += [h if has_arc(m) else m for m, h in zip(mine, heard)]
+    return " ".join(result)
+
+
+def _bare(word: str) -> str:
+    return re.sub(r"[^\w'’]", "", word).casefold()

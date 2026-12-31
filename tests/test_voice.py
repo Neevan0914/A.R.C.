@@ -109,7 +109,8 @@ class FakeMic:
 
 
 class FakeEars:
-    """Detector and recognizer in one: block value N is the N-th phrase."""
+    """Detector and recognizer in one: block value N is the N-th phrase. A pair holds
+    the usual and the neutral hearing of the same speech."""
 
     speaking = False
 
@@ -123,7 +124,8 @@ class FakeEars:
         return [block] if block[0] > 0 else []
 
     def transcribe(self, samples, lean=3.0):
-        return self.phrases[int(samples[0]) - 1]
+        phrase = self.phrases[int(samples[0]) - 1]
+        return phrase if isinstance(phrase, str) else phrase[lean is None]
 
 
 def listen(script, phrases, mode=Mode.ONCE, until=lambda log: log and log[-1][0] == "stopped"):
@@ -347,5 +349,6 @@ def test_real_speech_round_trip():
         for u in engines.detector.feed(audio[i:i + MIC_BLOCK])
     ]
     heard = " ".join(engines.recognizer.transcribe(u) for u in utterances)
+    assert "spotify" in engines.recognizer.transcribe(utterances[0], None).casefold()
     command = find_command(heard)
     assert command and "spotify" in command.casefold() and "volume" in command.casefold()

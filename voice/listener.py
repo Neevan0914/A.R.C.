@@ -15,7 +15,8 @@ import numpy as np
 
 from voice.audio import MIC_BLOCK, MIC_RATE, AudioError, Microphone, spectrum
 from voice.dictation import (
-    Start, ends_like_stop, find_dictation, is_lone_arc, is_stop, split_stop,
+    Start, ends_like_stop, find_dictation, has_arc, is_lone_arc, is_stop, split_stop,
+    without_lean,
 )
 from voice.taught import Lesson, TaughtArc
 from voice.trigger import find_command, find_taught
@@ -41,8 +42,8 @@ class SpeechDetector(Protocol):
 
 
 class Recognizer(Protocol):
-    def transcribe(self, samples: np.ndarray, lean: float = ...) -> str:
-        """`lean` is how much to favour hearing "Arc"."""
+    def transcribe(self, samples: np.ndarray, lean: float | None = ...) -> str:
+        """`lean` is how much to favour hearing "Arc", or None for not at all."""
 
 
 class Mode(Enum):
@@ -232,7 +233,7 @@ class Listener:
                 if held and is_stop(text):
                     return
                 if is_lone_arc(text):
-                    held = f"{held} {text}".strip()
+                    held = f"{held} {self._as_said(text, samples, False)}".strip()
                     continue
                 words, ended = split_stop(text)
                 if not ended and self.taught and ends_like_stop(text) and find_taught(
@@ -240,6 +241,7 @@ class Listener:
                 ) is not None:
                     return
                 if words:
+                    words = self._as_said(words, samples, ended)
                     self._events.dictated(f"{held} {words}".strip())
                     held = ""
                 if ended:
@@ -250,3 +252,11 @@ class Listener:
                 deadline = time.monotonic() + wait
             elif time.monotonic() > deadline:
                 return
+
+    def _as_said(self, words: str, samples: np.ndarray, ended: bool) -> str:
+        """Leaning towards "Arc" is right for commands, but turns a dictated "Hawk"
+        into "Arc". So a text with "Arc" in it is heard once more without that."""
+        if not has_arc(words):
+            return words
+        plain = self._recognizer.transcribe(samples, None).strip()
+        return without_lean(words, plain) if ended else plain or words
