@@ -31,6 +31,8 @@ class FakeOllama:
         self.tool_rounds: list[list[tuple[str, dict]]] = []
         self.requests: list[dict] = []
         self.unloaded: list[tuple] = []
+        self.loaded: dict[str, int] = {}  # models in memory, and their size
+        self.unloads = True  # whether asking to unload a model works
         self.client_left = threading.Event()
         fake = self
 
@@ -46,12 +48,19 @@ class FakeOllama:
                 self.wfile.write(body)
 
             def do_GET(self):
+                if self.path == "/api/ps":
+                    self.send_json(200, {"models": [
+                        {"name": n, "size": s} for n, s in fake.loaded.items()
+                    ]})
+                    return
                 self.send_json(200, {"models": [{"name": n} for n in fake.models]})
 
             def do_POST(self):
                 body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
                 if self.path == "/api/generate":
                     fake.unloaded.append((body["model"], body["keep_alive"]))
+                    if body["keep_alive"] == 0 and "prompt" not in body and fake.unloads:
+                        fake.loaded.pop(body["model"], None)
                     self.send_json(200, {"done": True, "done_reason": "unload"})
                     return
                 fake.requests.append(body)
@@ -123,11 +132,14 @@ class FakeDesktop:
         self.log: list[tuple] = []
         self.replay_on = True  # NVIDIA Instant Replay
         self.videos: Path | None = None
+        self.programs = {"Untitled - Notepad": "notepad.exe", "Spotify Premium": "spotify.exe"}
+        self.stubborn: set[str] = set()  # titles that stay open when asked to close
+        self.background: set[str] = set()  # programs that keep running without a window
 
     def windows(self):
         from computer.windows_api import Window
 
-        return [Window(i, t) for i, t in enumerate(self.titles, 1)]
+        return [Window(hash(t), t) for t in self.titles]
 
     def focus(self, window):
         self.log.append(("focus", window.title))
@@ -140,6 +152,14 @@ class FakeDesktop:
 
     def close(self, window):
         self.log.append(("close", window.title))
+        if window.title not in self.stubborn:
+            self.titles.remove(window.title)
+
+    def program(self, window):
+        return self.programs.get(window.title, "")
+
+    def running(self, programs):
+        return self.background & set(programs)
 
     def press_media_key(self, action, times=1):
         self.log.append(("key", action, times))
@@ -160,6 +180,18 @@ def desktop():
 def started():
     """Names of the apps and files that were opened."""
     return []
+
+
+@pytest.fixture
+def game(desktop, started):
+    from computer.apps import App, AppLauncher
+    from computer.games import Game, GameLibrary
+    from core.game_mode import GameMode
+
+    apps = [App("Notepad", "n"), App("Minecraft Launcher", "m"), App("Terminal", "t")]
+    games = [Game("Rocket League", "steam://rungameid/252950"), Game("Hades II", "steam://rungameid/1")]
+    launcher = AppLauncher(lambda: apps, lambda app: started.append(app.name))
+    return GameMode(GameLibrary(launcher, lambda: games, started.append), desktop)
 
 
 @pytest.fixture
@@ -309,7 +341,7 @@ def background(app, fake_voice, monkeypatch):
 
 
 @pytest.fixture
-def window(app, ollama, tools, voice, background, tmp_path, capfd):
+def window(app, ollama, tools, voice, background, game, tmp_path, capfd):
     from config.settings import Settings, SettingsStore
     from interface.main_window import MainWindow
     from interface.status_ring import AIState
@@ -317,7 +349,7 @@ def window(app, ollama, tools, voice, background, tmp_path, capfd):
 
     store = SettingsStore(tmp_path / "settings.json")
     store.save(Settings(host=ollama.host))
-    window = MainWindow(store, tools, voice, background)
+    window = MainWindow(store, tools, voice, background, game)
     window.show()
     wait_for(app, lambda: window.ring.state is AIState.READY)
     yield window

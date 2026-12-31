@@ -8,6 +8,7 @@ from datetime import datetime
 
 from config.settings import Settings
 from core.conversation import Conversation, Message
+from core.game_mode import GameMode, find_phrase
 from core.ollama_client import ChatChunk, OllamaClient, OllamaError
 from core.tools import Confirm, Notify, ToolBox
 
@@ -105,9 +106,12 @@ def pick_model(wanted: str, installed: list[str]) -> str | None:
 
 
 class Assistant:
-    def __init__(self, settings: Settings, toolbox: ToolBox | None = None) -> None:
+    def __init__(
+        self, settings: Settings, toolbox: ToolBox | None = None, game: GameMode | None = None
+    ) -> None:
         self.settings = settings
         self.toolbox = toolbox
+        self.game = game
         self.conversation = Conversation()
         self._client: OllamaClient | None = None
         self._no_tools: set[str] = set()  # models that turned out not to support tools
@@ -127,8 +131,8 @@ class Assistant:
     async def list_models(self) -> list[str]:
         return await (await self._get_client()).list_models()
 
-    async def unload(self, model: str) -> None:
-        await (await self._get_client()).unload(model)
+    async def unload(self, model: str) -> int | None:
+        return await (await self._get_client()).unload(model)
 
     async def ask(
         self, text: str, model: str, confirm: Confirm, notify: Notify
@@ -139,6 +143,20 @@ class Assistant:
         remembered. If nothing happened, the question is forgotten, so that a
         retry does not ask it twice.
         """
+        phrase = find_phrase(text) if self.game and self.toolbox else None
+        if phrase:
+            # Not added to the conversation: a reply that acts without a tool call would
+            # teach the model to claim things it didn't do.
+            if phrase.start:
+                said = await self.game.start(
+                    phrase, self.settings, lambda: self.unload(model),
+                    self.toolbox, confirm, notify,
+                )
+            else:
+                said = self.game.end()
+            yield ChatChunk(content=said)
+            yield ChatChunk(done=True)
+            return
         turn: list[Message] = [{"role": "user", "content": text}]
         said = ""  # text of the round in progress
         try:
@@ -218,7 +236,9 @@ class Assistant:
             messages = [system, *examples(can_act), *rest]
             try:
                 stream = client.chat(
-                    model, messages, think=think, options=options, tools=tools
+                    model, messages, think=think, options=options, tools=tools,
+                    # During a game, make room again soon after answering.
+                    keep_alive="30s" if self.game and self.game.active else "10m",
                 )
                 async with aclosing(stream):
                     async for chunk in stream:

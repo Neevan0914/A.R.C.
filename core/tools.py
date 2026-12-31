@@ -107,9 +107,12 @@ class ToolBox:
         return [tool.schema() for tool in self._tools.values() if tool.for_ai]
 
     async def execute(
-        self, name: str, arguments: object, confirm: Confirm, notify: Notify
+        self, name: str | Tool, arguments: object, confirm: Confirm, notify: Notify
     ) -> str:
-        """Run one tool call. Always returns a truthful result for the AI."""
+        """Run one tool call. Always returns a truthful result for the AI.
+
+        The AI only ever sends names. A Tool comes from A.R.C.'s own code.
+        """
         event_id = next(self._ids)
         title = "Unknown action"
 
@@ -117,7 +120,7 @@ class ToolBox:
             notify(ToolEvent(event_id, title, status, detail))
 
         try:
-            tool = self._tools.get(name)
+            tool = name if isinstance(name, Tool) else self._tools.get(name)
             if tool is None:
                 raise ToolError("A.R.C. has no such action.")
             title = tool.name.replace("_", " ").capitalize()
@@ -145,7 +148,7 @@ class ToolBox:
         except TimeoutError:
             message = "It took too long, and may still finish by itself."
         except Exception:
-            log.exception("Tool %s failed", name)
+            log.exception("Tool %s failed", getattr(name, "name", name))
             message = "Something went wrong. Details are in arc.log."
         report(ToolStatus.FAILED, message)
         return f"FAILED. {message}"

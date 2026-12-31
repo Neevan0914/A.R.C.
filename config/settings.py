@@ -5,8 +5,9 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 import sys
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -60,6 +61,8 @@ class Settings:
     always_listen: bool = False
     speak_replies: str = "voice"
     clip_when_closed: bool = False
+    game: str = ""  # the name of the game that game mode opens
+    game_close: list[str] = field(default_factory=list)  # programs such as chrome.exe
 
     @classmethod
     def from_dict(cls, data: object) -> "Settings":
@@ -83,6 +86,13 @@ class Settings:
                 setattr(settings, name, data[name])
         if data.get("speak_replies") in SPEAK_CHOICES:
             settings.speak_replies = data["speak_replies"]
+        if isinstance(data.get("game"), str):
+            settings.game = data["game"].strip()[:200]
+        if isinstance(data.get("game_close"), list):
+            settings.game_close = [
+                name.casefold() for name in data["game_close"][:50]
+                if isinstance(name, str) and re.fullmatch(r"[^\\/:*?\"<>|]{1,100}\.exe", name, re.I)
+            ]
         return settings
 
 

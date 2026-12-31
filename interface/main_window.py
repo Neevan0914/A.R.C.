@@ -22,6 +22,7 @@ from computer.clips import is_clip_request
 from computer.system_info import SystemMonitor
 from config.settings import Settings, SettingsStore
 from core.assistant import pick_model
+from core.game_mode import GameMode
 from core.ollama_client import ChatChunk
 from core.tools import ConfirmRequest, Tool, ToolEvent, ToolStatus
 from interface.bridge import AssistantBridge
@@ -39,6 +40,7 @@ from voice import clip_lines
 
 log = logging.getLogger(__name__)
 CHECK_INTERVAL_MS = 10_000
+LEAVE_MS = 20_000
 _STOP_WORDS = re.compile(
     r"(?:please )?(?:stop(?: talking| it)?|be quiet|quiet|shut up|cancel|never ?mind)[.!]*",
     re.IGNORECASE,
@@ -66,16 +68,19 @@ class MainWindow(QMainWindow):
     def __init__(
         self, store: SettingsStore, tools: list[Tool], voice: VoiceController | None = None,
         background: Background | None = None,
+        game: GameMode | None = None,
     ) -> None:
         super().__init__()
         self._store = store
         self.settings = store.load()
-        self.bridge = AssistantBridge(self.settings, tools)
+        self.game = game = game or GameMode()
+        self.bridge = AssistantBridge(self.settings, tools, game)
         self.voice = voice or VoiceController()
         self.background = background or Background(app_icon())
         self._clipping = False
         self._clip_line = ""  # the latest line, so it isn't repeated
         self._quitting = False
+        self._leaving = False  # stepping aside for a game, once A.R.C. stops talking
         self._by_voice = False  # whether the message being sent was spoken
         self._speak_reply = False
         self._speaking = False
@@ -209,6 +214,7 @@ class MainWindow(QMainWindow):
         self.bridge.acted.connect(self._on_acted)
         self.bridge.models_listed.connect(self._on_models)
         self.bridge.connection_failed.connect(self._on_offline)
+        self.bridge.game_choices.connect(self.settings_panel.set_game_choices)
         self.bridge.thinking.connect(self._on_thinking)
         self.bridge.text_received.connect(self._on_text)
         self.bridge.tool_changed.connect(self._on_tool)
@@ -273,6 +279,8 @@ class MainWindow(QMainWindow):
         self.conversation.set_speaking(speaking)
         if self._request is None:
             self._show_idle_state()
+            if not speaking:
+                self._step_aside()
 
     def _on_download_finished(self, complete: bool) -> None:
         self.voice_card.finish()
@@ -311,6 +319,18 @@ class MainWindow(QMainWindow):
         if self.settings.speak_replies != "never" and not self._speaking and not self._request:
             self.voice.play_line(line)
 
+    def _step_aside(self) -> None:
+        """Leave the screen and as much memory as possible to the game that is starting."""
+        if not self._leaving:
+            return
+        self._leaving = False
+        if self.background.active:
+            return
+        if self.settings.clip_when_closed and self.background.available():
+            self._go_to_background()
+        else:
+            self.showMinimized()
+
     def _go_to_background(self) -> None:
         """Close the window, free what a game could use, and listen for clips only."""
         QApplication.setQuitOnLastWindowClosed(False)
@@ -342,7 +362,7 @@ class MainWindow(QMainWindow):
         self._model = pick_model(self.settings.model, names)
         self.settings_panel.set_installed_models(names)
         if self._model:
-            self.model_label.setText(self._model)
+            self._show_model()
             self.banner.hide()
         else:
             self.model_label.setText("")
@@ -353,6 +373,9 @@ class MainWindow(QMainWindow):
         self.conversation.set_online(self._model is not None)
         if self._request is None:
             self._show_idle_state()
+
+    def _show_model(self) -> None:
+        self.model_label.setText("Game mode" if self.game.active else self._model or "")
 
     def _on_offline(self, message: str) -> None:
         self._model = None
@@ -373,6 +396,7 @@ class MainWindow(QMainWindow):
             self.conversation.end_reply()
             self._save_clip()
             return
+        self._leaving = False
         self.ring.set_compact(True)
         self._answered = False
         self.voice.interrupt()
@@ -431,7 +455,14 @@ class MainWindow(QMainWindow):
         if final.done_reason == "length":
             note = "Stopped at the length limit. Say “continue” for more."
         self.conversation.end_reply(note)
+        spoken = self._speak_reply
         self._end_request()
+        self._show_model()
+        if self.game.game_opened:
+            self.game.game_opened = False
+            self._leaving = True
+            # Normally it leaves when the spoken reply ends. This is in case none comes.
+            QTimer.singleShot(LEAVE_MS if spoken else 0, self, self._step_aside)
 
     def _on_stopped(self, request: int) -> None:
         if request == self._request:
@@ -472,6 +503,7 @@ class MainWindow(QMainWindow):
             self.settings_panel.close_panel()
         else:
             self.settings_panel.open_panel(self.settings)
+            self.bridge.list_game_choices()
 
     def _save_settings(self, settings: Settings) -> None:
         try:

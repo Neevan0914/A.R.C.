@@ -128,6 +128,7 @@ def test_closing_quits_unless_clips_are_on(app, window):
 
 
 def test_background_frees_memory_and_clips(app, window, ollama, fake_voice, desktop):
+    ollama.loaded = {"qwen3.5:4b": 1}
     window._save_settings(dataclasses.replace(window.settings, always_listen=True))
     wait_for(app, lambda: window.voice.mic is MicState.ALWAYS)
     close_for_a_game(app, window)
