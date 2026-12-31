@@ -5,9 +5,11 @@ from __future__ import annotations
 from computer.apps import AppLauncher, find_best
 from computer.clips import ClipSaver
 from computer.files import FileFinder
+from computer.performance import PerformanceMeter
 from computer.system_info import SystemMonitor
 from computer.web import clean_url, open_website, web_search
 from computer.windows_api import MEDIA_KEYS, Window, WindowsDesktop
+from core.performance import TOOL as PERFORMANCE_TOOL, explain
 from core.tools import Tool
 
 _WINDOW_ACTIONS = {
@@ -70,11 +72,13 @@ def build_tools(
     files: FileFinder | None = None,
     desktop: WindowsDesktop | None = None,
     clips: ClipSaver | None = None,
+    meter: PerformanceMeter | None = None,
 ) -> list[Tool]:
     apps = apps or AppLauncher()
     files = files or FileFinder()
     desktop = desktop or WindowsDesktop()
     clips = clips or ClipSaver(desktop.press_save_replay)
+    meter = meter or PerformanceMeter(desktop)
     windows = WindowTools(desktop)
     monitor = SystemMonitor()
 
@@ -169,6 +173,13 @@ def build_tools(
             "Get the current CPU, memory and battery status.",
             system_info,
             lambda: "Check system status",
+        ),
+        Tool(
+            PERFORMANCE_TOOL,
+            "Find out why a game or the computer is slow or lagging, and which programs "
+            "use the processor, memory and graphics card.",
+            lambda: explain(meter.read()),
+            lambda: "Check what slows things down",
         ),
         Tool(
             "save_clip",
