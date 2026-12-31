@@ -35,7 +35,7 @@ _WORDS = re.compile(
 _WORDS_TYPED = re.compile(CALL + _PLEASE + r"type(?:\s+this)?\s*:\s*(?P<words>\S.*)", re.I | re.S)
 
 _STOP = (
-    r"(?:please\s+)?(?:stop(?:\s+(?:it|that|typing|writing|dictating|dictation|listening))?"
+    r"(?:please\s+)?(?:stop(?:ped|s)?(?:\s+(?:it|that|typing|writing|dictating|dictation|listening))?"
     r"|(?:end|finish|cancel|quit)\s+(?:the\s+)?(?:typing|writing|dictating|dictation))"
     r"(?:\s+(?:now|please))*[\s.!?]*"
 )
@@ -45,7 +45,9 @@ _DONE = re.compile(
     r"|cancel|never\s?mind)[\s.!?]*",
     re.IGNORECASE,
 )
-_NAME = r"(?:a\.\s?r\.\s?c\b\.?|(?:arc|ark|arck|orc|ork)\b(?!['’-]))"
+# The recognizer turns an "Arc, stop" into this. Nobody says it on purpose.
+_BABBLE = re.compile(r"(?:\b(?:arc|arcade)\b[\s.,!?]*){3}", re.IGNORECASE)
+_NAME = r"(?:a\.\s?r\.\s?c\b\.?|(?:arc|ark|arck|orc|ork)\b(?!['’-])|arc(?=stop))"
 _LONE = re.compile(rf"(?:(?:hey|ok|okay)[\s,]+)?{_NAME}[\s.,!?]*", re.IGNORECASE)
 _TAIL = re.compile(rf"(?:^|(?<=[\s.,!?])){_NAME}[\s,.!?]*{_STOP}$", re.IGNORECASE)
 
@@ -97,6 +99,8 @@ def ends_like_stop(text: str) -> bool:
 
 def split_stop(text: str) -> tuple[str, bool]:
     """What to type, and whether "Arc, stop" came after it."""
+    if match := _BABBLE.search(text):
+        return text[:match.start()].rstrip(" ,"), True
     rest = find_command(text)
     if rest and text.endswith(rest) and is_stop(rest) and _LONE.fullmatch(text[:-len(rest)]):
         return "", True

@@ -62,6 +62,12 @@ def test_typed_messages_need_a_colon():
     ("Oak, stop.", "", True),
     ("See you tomorrow. Arc, stop.", "See you tomorrow.", True),
     ("See you tomorrow arc stop", "See you tomorrow", True),
+    ("See you soon, Arcstop.", "See you soon", True),
+    ("Arc stopped typing.", "", True),
+    ("Hi. Arcade Arcade Arc Arcade. Arc.", "Hi.", True),
+    ("Arc Arc Arc Arcade. Arc. Arc stop. Arc Arc.", "", True),
+    ("The arcade is open.", "The arcade is open.", False),
+    ("The story arc stopped making sense.", "The story arc stopped making sense.", False),
     ("Stop.", "Stop.", False),
     ("Please stop typing in the chat.", "Please stop typing in the chat.", False),
     ("Or never mind.", "Or never mind.", False),
@@ -109,6 +115,12 @@ def test_words_are_text_and_never_commands(monkeypatch, mode):
 def test_a_pause_inside_arc_stop(monkeypatch):
     said, _ = dictate(monkeypatch, [1, 2, 3, 1, 4, 3], ["Arc.", "Hello.", "One.", "Stop."])
     assert said == ["Arc. Hello.", "One."]
+
+
+def test_a_lone_arc_ends_it_sooner(monkeypatch):
+    monkeypatch.setattr(listener, "LONE_ARC_SECONDS", 0.0)
+    said, _ = dictate(monkeypatch, [1, 2, 0, 0, 1], ["Hello.", "Arc."])
+    assert said == ["Hello."]
 
 
 def test_silence_ends_it(monkeypatch):

@@ -27,6 +27,7 @@ LESSON_SECONDS = 20.0  # how long a lesson waits for the next "Arc"
 AFTER_TRIGGER_SECONDS = 8.0  # how long a lone "Arc" waits for the command
 
 DICTATION_SECONDS = 15.0  # how long a dictation waits for more words
+LONE_ARC_SECONDS = 3.0  # the same, after "Arc" on its own
 
 
 class SpeechDetector(Protocol):
@@ -244,6 +245,8 @@ class Listener:
                 if ended:
                     return
             if utterances or speaking:
-                deadline = time.monotonic() + DICTATION_SECONDS
+                # After a lone "Arc", the "stop" may have been missed.
+                wait = LONE_ARC_SECONDS if held else DICTATION_SECONDS
+                deadline = time.monotonic() + wait
             elif time.monotonic() > deadline:
                 return
