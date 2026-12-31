@@ -69,6 +69,16 @@ QPushButton:pressed {{ background: {PANEL}; }}
 QPushButton:focus {{ border-color: {CYAN}; }}
 QPushButton:disabled {{ color: #5d6d85; background: {PANEL}; }}
 QPushButton#listItem {{ text-align: left; }}
+#sliderValue {{ color: {CYAN}; font-size: 13px; font-weight: 600; }}
+QSlider {{ min-height: 24px; }}
+QSlider::groove:horizontal {{ height: 4px; border-radius: 2px; background: #2a3b57; }}
+QSlider::sub-page:horizontal {{ border-radius: 2px; background: {CYAN}; }}
+QSlider::handle:horizontal {{
+    width: 14px; margin: -6px 0; border-radius: 8px;
+    background: {TEXT}; border: 1px solid {BORDER};
+}}
+QSlider::handle:horizontal:hover {{ border-color: {CYAN}; }}
+QSlider::handle:horizontal:focus {{ background: {CYAN}; border-color: {TEXT}; }}
 #countdown {{ color: {CYAN}; font-size: 13px; }}
 QPushButton#cancelReminder {{
     padding: 0; border: none; background: transparent; color: {MUTED}; font-size: 16px;

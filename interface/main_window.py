@@ -25,6 +25,7 @@ from computer.clips import is_clip_request
 from computer.music import MusicPlayer
 from computer.system_info import SystemMonitor
 from config.settings import Routine, Settings, SettingsStore
+from core import tone
 from core.assistant import pick_model
 from core.game_mode import GameMode
 from core.ollama_client import ChatChunk
@@ -86,6 +87,7 @@ class MainWindow(QMainWindow):
         super().__init__()
         self._store = store
         self.settings = store.load()
+        tone.set_level(self.settings.sarcasm)
         self.game = game = game or GameMode()
         routines = routines or Routines(
             game.library, game.closer, MusicPlayer(game.library, game.desktop)
@@ -642,6 +644,7 @@ class MainWindow(QMainWindow):
             log.error("Could not save settings: %s", exc)
             return f"Could not save the settings: {exc.strerror}"
         self.settings = settings
+        tone.set_level(settings.sarcasm)
         self.bridge.apply_settings(settings)
         return ""
 

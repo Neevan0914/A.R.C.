@@ -6,10 +6,10 @@ AI would first have to load, into the very memory that the game is short of.
 
 from __future__ import annotations
 
-import random
 import re
 
 from computer.performance import AI, APP, GB, MB, SELF, WINDOWS, Program, Reading
+from core import tone
 from core.app_closer import app_label
 from core.game_mode import CALL
 
@@ -42,32 +42,74 @@ _QUESTION = re.compile(
     re.IGNORECASE,
 )
 
-_QUIPS = {
+_BUTLER = ("I hope that helps. I'm happy to check again at any time.",)
+_QUIPS: dict[str, tone.Lines] = {
     "battery": (
-        "Electricity remains the leading cause of performance.",
-        "Even I need to be plugged in to be this charming.",
+        _BUTLER,
+        ("Electricity remains the leading cause of performance.",
+         "Even I need to be plugged in to be this charming."),
+        ("The charger is that long thing with the plug. You may have met.",
+         "Electricity. All the best computers use it."),
+        ("I ran a full diagnosis to tell you to plug it in. Let that sink in.",
+         "The cable was right there. It has been right there all along."),
     ),
     "wrong_card": (
-        "An expensive graphics card is sitting this one out. It must be lovely.",
+        _BUTLER,
+        ("An expensive graphics card is sitting this one out. It must be lovely.",),
+        ("You bought a racehorse and hitched up the donkey.",),
+        ("All that money for a graphics card, and you're using it as ballast.",),
     ),
     "heat": (
-        "At least your hands are warm.",
-        "It isn't lag, it's a sauna.",
+        _BUTLER,
+        ("At least your hands are warm.", "It isn't lag, it's a sauna."),
+        ("On the bright side, you could fry an egg on it.",
+         "It's a laptop, not a radiator, though I see the confusion."),
+        ("You aren't playing a game, you're slow-cooking a computer.",
+         "When did you last clean those vents? No, don't tell me."),
     ),
-    "vram": ("Those textures had better be worth it.",),
+    "vram": (
+        _BUTLER,
+        ("Those textures had better be worth it.",),
+        ("Every pebble in high definition. Truly, the heart of any game.",),
+        ("Ultra textures, so you can lose in exquisite detail.",),
+    ),
     "ram": (
-        "One day we'll discuss what all of that is open for.",
-        "Memory, much like patience, is finite.",
+        _BUTLER,
+        ("One day we'll discuss what all of that is open for.",
+         "Memory, much like patience, is finite."),
+        ("Closing things is free, you know. I checked.",
+         "I'm sure every last bit of that is essential."),
+        ("You don't close programs, do you? You collect them.",
+         "This isn't multitasking. It's hoarding."),
     ),
-    "cpu": ("It is doing its best, and its best is busy.",),
-    "gpu_shared": ("Sharing is a virtue, though not in the middle of a match.",),
+    "cpu": (
+        _BUTLER,
+        ("It is doing its best, and its best is busy.",),
+        ("The processor would like a word, once it has a moment.",),
+        ("The processor would file a complaint, but you've left it no time to write one.",),
+    ),
+    "gpu_shared": (
+        _BUTLER,
+        ("Sharing is a virtue, though not in the middle of a match.",),
+        ("A bold moment to teach the graphics card about sharing.",),
+        ("One graphics card, two jobs, and a player who wonders why. Marvellous.",),
+    ),
     "gpu": (
-        "The card is giving it everything. The game simply wants more.",
-        "Rarely has so much silicon been so sincerely busy.",
+        _BUTLER,
+        ("The card is giving it everything. The game simply wants more.",
+         "Rarely has so much silicon been so sincerely busy."),
+        ("Everything on ultra, and now we're surprised. How novel.",
+         "The card is trying. Do lower your expectations, or at least the shadows."),
+        ("The card is at its limit. I'd say the same of the player, but I'm being polite.",
+         "Maximum settings, minimum mercy. The poor thing never stood a chance."),
     ),
     "none": (
-        "The computer pleads not guilty.",
-        "I hesitate to raise other theories.",
+        _BUTLER,
+        ("The computer pleads not guilty.", "I hesitate to raise other theories."),
+        ("The computer is fine. I'll let you work out who that leaves.",
+         "Blaming the lag was a good plan while it lasted."),
+        ("The computer is innocent. The suspect list is now one person long.",
+         "It isn't the lag. I'm so sorry you had to find out this way."),
     ),
 }
 
@@ -204,5 +246,5 @@ def explain(r: Reading) -> str:
         if r.nvidia:
             numbers[-1] += f" at {r.nvidia.celsius} degrees Celsius"
     said.append(f"In numbers: {', '.join(numbers)}.")
-    said.append(random.choice(_QUIPS[found[0][0] if found else "none"]))
+    said.append(tone.pick(_QUIPS[found[0][0] if found else "none"]))
     return "\n\n".join([" ".join(said[:-2]), said[-2], said[-1]])

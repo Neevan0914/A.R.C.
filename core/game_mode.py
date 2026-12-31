@@ -7,7 +7,6 @@ things that game mode removes from memory.
 from __future__ import annotations
 
 import asyncio
-import random
 import re
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
@@ -16,6 +15,7 @@ from computer.apps import AppLauncher
 from computer.games import Game, GameLibrary
 from computer.windows_api import WindowsDesktop
 from config.settings import Settings
+from core import tone
 from core.app_closer import AppCloser
 from core.ollama_client import OllamaError
 from core.tools import Confirm, Notify, Tool, ToolBox, ToolError, ToolEvent
@@ -32,11 +32,32 @@ _END = re.compile(
     re.IGNORECASE,
 )
 
-_READY = (
-    "Do try to make it look intentional.",
-    "I'll be here, quietly not judging.",
-    "Should it go badly, we'll blame the lag.",
-    "Homework has been informed of your absence.",
+_READY: tone.Lines = (
+    ("Enjoy your game.", "Have a wonderful time.", "I wish you the best of luck."),
+    (
+        "Do try to make it look intentional.",
+        "I'll be here, quietly not judging.",
+        "Should it go badly, we'll blame the lag.",
+        "Homework has been informed of your absence.",
+    ),
+    (
+        "I'll be here, judging at a comfortable volume.",
+        "Do try to win one. For the novelty.",
+        "I've prepared several excuses, should you need them.",
+        "Your responsibilities send their regards.",
+    ),
+    (
+        "The other team thanks you in advance.",
+        "The computer is ready. That makes one of you.",
+        "I'd say good luck, but let's be realistic.",
+        "Try to last longer than the loading screen.",
+    ),
+)
+_NOT_ON: tone.Lines = (
+    (", so all is as it should be.",),
+    (", but I admire the closure.",),
+    (". You've ended nothing, and with such confidence.",),
+    (". Quitting before you start, a new personal best.",),
 )
 
 
@@ -72,7 +93,7 @@ class GameMode:
 
     def end(self) -> str:
         if not self.active:
-            return "Game mode wasn't on, but I admire the closure."
+            return f"Game mode wasn't on{tone.pick(_NOT_ON)}"
         self.active = self.game_opened = False
         return "Game mode is off. The AI loads again with your next question."
 
@@ -142,5 +163,5 @@ class GameMode:
         else:
             said.append("Pick a game in Settings and I'll start that for you too.")
         if self.game_opened and went_well:
-            said.append(random.choice(_READY))
+            said.append(tone.pick(_READY))
         return " ".join(said)

@@ -7,7 +7,6 @@ exactly what was chosen for it in Settings.
 from __future__ import annotations
 
 import difflib
-import random
 import re
 
 from computer.clips import is_clip_request
@@ -15,6 +14,7 @@ from computer.games import GameLibrary
 from computer.music import MusicPlayer
 from computer.web import clean_url, open_website
 from config.settings import Routine
+from core import tone
 from core.app_closer import AppCloser, join
 from core.game_mode import CALL, find_phrase
 from core.performance import is_lag_question
@@ -32,11 +32,30 @@ _LIST = re.compile(
     r"(?:(?:what|which) (?:are my routines|routines (?:do i have|are there|can you (?:do|run)))"
     r"|(?:list|show|tell)(?: me)? (?:all )?(?:of )?my routines)(?: please)?"
 )
-_READY = (
-    "The rest, regrettably, is up to you.",
-    "Everything is in its place. I shall try not to look smug.",
-    "The stage is set. Do make an entrance.",
-    "All that for a few words. You're welcome.",
+_READY: tone.Lines = (
+    (
+        "Everything is ready for you.",
+        "All is in order. Do let me know if you need anything else.",
+        "It was my pleasure.",
+    ),
+    (
+        "The rest, regrettably, is up to you.",
+        "Everything is in its place. I shall try not to look smug.",
+        "The stage is set. Do make an entrance.",
+        "All that for a few words. You're welcome.",
+    ),
+    (
+        "I've done the hard part. You merely have to do all of it.",
+        "Please, don't get up. Clearly you weren't going to.",
+        "All set. Now comes the part where you pretend to be busy.",
+        "Several clicks saved. Spend them wisely.",
+    ),
+    (
+        "Everything is ready except you, as usual.",
+        "I give it ten minutes before you're watching videos.",
+        "I did all the work. Do take the credit, it's what you're good at.",
+        "You've now run out of excuses. I counted.",
+    ),
 )
 
 
@@ -147,7 +166,7 @@ class Routines:
             )))
         said += problems
         if not problems:
-            said.append(random.choice(_READY))
+            said.append(tone.pick(_READY))
         return " ".join(filter(None, said))
 
 

@@ -9,7 +9,6 @@ from __future__ import annotations
 import json
 import logging
 import os
-import random
 import re
 import threading
 import time
@@ -17,6 +16,7 @@ from dataclasses import asdict, dataclass
 from datetime import datetime
 from pathlib import Path
 
+from core import tone
 from core.app_closer import join
 from core.game_mode import CALL
 from core.tools import Tool, ToolError
@@ -33,15 +33,54 @@ LATE = 90.0  # seconds after which it says that a reminder is late
 
 REMINDER, TIMER, ALARM = "reminder", "timer", "alarm"
 
-_QUIPS = (
-    "Consider yourself reminded.",
-    "Punctual as ever, if I may say so.",
-    "My part is done. The rest is yours.",
-    "Do try to look surprised.",
+_QUIPS: tone.Lines = (
+    (
+        "I hope that is convenient.",
+        "Do let me know if you'd like more time.",
+        "At your service, as always.",
+    ),
+    (
+        "Consider yourself reminded.",
+        "Punctual as ever, if I may say so.",
+        "My part is done. The rest is yours.",
+        "Do try to look surprised.",
+    ),
+    (
+        "Yes, already. Time does that.",
+        "I know, I'm as thrilled as you are.",
+        "Feel free to sigh loudly. I'll wait.",
+        "You did ask for this. I have it in writing.",
+    ),
+    (
+        "We both know you'd forgotten.",
+        "I'll pretend to believe you're getting up.",
+        "Ignore me if you like. You'd only be proving my point.",
+        "Without me, you'd have missed it. Do reflect on that.",
+    ),
 )
-_SET_QUIPS = (
-    "", "", "Consider it remembered.", "One of us had to keep track.",
-    "I never forget. It's rather a burden.",
+_SET_QUIPS: tone.Lines = (
+    ("", "", "It will be my pleasure."),
+    (
+        "", "", "Consider it remembered.", "One of us had to keep track.",
+        "I never forget. It's rather a burden.",
+    ),
+    (
+        "", "Your memory may take the rest of the day off.",
+        "I'll remember, so you needn't strain yourself.",
+        "Remembering things for you is what I live for, apparently.",
+    ),
+    (
+        "Outsourcing your memory now, are we? Wise.",
+        "We both know what happens if I leave it to you.",
+        "A goldfish could manage this, but here we are.",
+        "I'll remember. Someone in this room should.",
+    ),
+)
+_NOTHING_SET: tone.Lines = (
+    ("Your time is your own.",),
+    ("You are, for once, entirely free.",),
+    ("A schedule as empty as it is suspicious.",),
+    ("Either you're wonderfully free, or you've forgotten to tell me. I know my guess.",),
 )
 
 
@@ -73,8 +112,9 @@ class Reminder:
         return f"your reminder {yours(self.about)}".rstrip() + f" {moment(self.due)}"
 
     def announcement(self) -> str:
-        """What A.R.C. says when it is due. Always the same for the same reminder, so
-        that it can be recorded ahead of time."""
+        """What A.R.C. says when it is due. Always the same for the same reminder and
+        level of sarcasm, so that it can be recorded ahead of time."""
+        quips = tone.at_level(_QUIPS)
         if self.kind == TIMER:
             said = f"{self.name[0].upper()}{self.name[1:]} is done."
         elif self.kind == ALARM:
@@ -85,7 +125,7 @@ class Reminder:
             said = f"You asked me to remind you {yours(self.about)}."
         else:
             said = "This is the reminder you asked for."
-        return f"{said} {_QUIPS[self.id % len(_QUIPS)]}"
+        return f"{said} {quips[self.id % len(quips)]}"
 
     def late_announcement(self) -> str:
         return (
@@ -342,7 +382,7 @@ class Reminders:
     def describe(self) -> str:
         waiting = self.waiting()
         if not waiting:
-            return "Nothing is set. You are, for once, entirely free."
+            return f"Nothing is set. {tone.pick(_NOTHING_SET)}"
         now = time.time()
         rows = [
             f"{r.name}, with {length(max(1, r.due - now))} left" if r.kind == TIMER else r.name
@@ -463,7 +503,7 @@ class Reminders:
 
     @staticmethod
     def quip(request: Request) -> str:
-        return random.choice(_SET_QUIPS) if request.action == "set" else ""
+        return tone.pick(_SET_QUIPS) if request.action == "set" else ""
 
     # Saving
 

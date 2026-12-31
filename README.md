@@ -17,6 +17,7 @@
 - Routines: make your own commands, such as "Arc, homework mode" (see below).
 - Reminders and timers: say "Arc, remind me in 20 minutes to eat" (see below).
 - Performance check: ask "Arc, why is my game lagging?" (see below).
+- A sarcasm slider, from perfect butler to merciless (see below).
 - A command history that lists every action, and whether it worked.
 - An animated ring that shows what the AI is really doing: for example processing, thinking, acting or responding.
 - Settings for the model, your name, conversation memory, thinking and the Ollama address.
@@ -51,6 +52,19 @@ Open Settings and press **Teach A.R.C. my "Arc"**, then say "Arc" five times wit
 Words that sound close to your "Arc" could then set it off a little more often. While always listening, a sound that is close only counts on its own, or when a request such as "open Spotify" follows. **Forget it** goes back to how it was. This doesn't change the small listener for "Arc, clip that" when A.R.C. is closed.
 
 Your speech is processed on your computer and is never sent anywhere or saved. If you teach it your "Arc", only the pattern of the sound is kept, in `my-arc.npz` next to your settings, not a recording. The speech models use the processor, so the graphics card stays free for the AI model. They take about 1 GB of memory once you first use voice. Sensitive actions always need clicks to confirm, never just your voice.
+
+## How sarcastic it is
+
+Open Settings and move the **Sarcasm** slider. The line below it shows an example of each level:
+
+| Level | "Open Paint" |
+|---|---|
+| Perfect butler | "Paint is open. I hope you enjoy it." |
+| Dry wit (the default) | "Paint is open. The art world has been warned." |
+| Sarcastic | "Paint is open. The Louvre is clearing a wall as we speak." |
+| Merciless | "Paint is open. Somewhere, every artist who ever lived just felt a chill." |
+
+After you press **Save**, everything follows it: the AI's replies, and the remarks about your games, clips, routines and reminders. It only changes the tone, not what A.R.C. may do. The AI is told to be kind at every level when you are sad or something is serious. If it keeps its old tone for a while, start a new chat, because it also takes after its earlier replies.
 
 ## Game mode
 
