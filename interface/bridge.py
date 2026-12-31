@@ -8,8 +8,11 @@ from contextlib import aclosing
 
 from PySide6.QtCore import QObject, Signal
 
+from computer.system_info import SystemMonitor
+from computer.weather import Weather
 from config.settings import Settings
 from core.assistant import Assistant
+from core.briefing import briefing_tool
 from core.game_mode import GameMode
 from core.ollama_client import OllamaError
 from core.reminders import Reminders, reminder_tools
@@ -41,11 +44,16 @@ class AssistantBridge(QObject):
 
     def __init__(
         self, settings: Settings, tools: list[Tool], game: GameMode, routines: Routines,
-        reminders: Reminders,
+        reminders: Reminders, weather: Weather,
     ) -> None:
         super().__init__()
         self._runner = AsyncRunner()
-        self._toolbox = ToolBox(tools + reminder_tools(reminders))
+        self._toolbox = ToolBox([
+            *tools, *reminder_tools(reminders),
+            briefing_tool(
+                reminders, weather, SystemMonitor(), lambda: self._assistant.settings.place
+            ),
+        ])
         self._assistant = Assistant(settings, self._toolbox, game, routines, reminders)
         self._game = game
         self._task: asyncio.Task | None = None

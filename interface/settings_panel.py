@@ -41,6 +41,8 @@ class SettingsPanel(QFrame):
         self.host = QLineEdit()
         self.user_name = QLineEdit(maxLength=60)
         self.user_name.setPlaceholderText("Optional")
+        self.place = QLineEdit(maxLength=100)
+        self.place.setPlaceholderText("Such as Portland, Maine")
         self.sarcasm = SarcasmSlider()
         self.context = QComboBox()
         for size in CONTEXT_SIZES:
@@ -87,6 +89,11 @@ class SettingsPanel(QFrame):
         form.addWidget(QLabel("Settings", objectName="panelTitle"))
         self._field(form, "AI model", self.model)
         self._field(form, "Your name", self.user_name)
+        self._field(
+            form, "Your town", self.place,
+            "For the weather when you say “Arc, good morning”. It is sent to open-meteo.com "
+            "to look that up. Leave it empty to stay offline.",
+        )
         form.addSpacing(12)
         form.addWidget(self.sarcasm)
         self._field(
@@ -185,6 +192,7 @@ class SettingsPanel(QFrame):
         self._fill_models(settings.model)
         self.host.setText(settings.host)
         self.user_name.setText(settings.user_name)
+        self.place.setText(settings.place)
         self.sarcasm.set_level(settings.sarcasm)
         self.context.setCurrentIndex(self.context.findData(settings.context_size))
         self.thinking.setChecked(settings.thinking)
@@ -294,6 +302,7 @@ class SettingsPanel(QFrame):
                 model=self.model.currentData(),
                 host=host,
                 user_name=self.user_name.text().strip(),
+                place=self.place.text().strip(),
                 sarcasm=self.sarcasm.level(),
                 context_size=self.context.currentData(),
                 thinking=self.thinking.isChecked(),

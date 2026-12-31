@@ -8,6 +8,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+import httpx
 import pytest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -388,6 +389,45 @@ def app():
     return create_app(["arc"])
 
 
+class FakeSky:
+    """Stands in for open-meteo.com, with the answers that its documentation shows."""
+
+    def __init__(self):
+        self.places = {"portland, maine": {
+            "id": 1, "name": "Portland", "latitude": 43.65737, "longitude": -70.2589,
+            "country_code": "US", "country": "United States", "admin1": "Maine",
+        }}
+        self.forecast = {
+            "current": {"time": "2026-12-31T07:00", "interval": 900,
+                        "temperature_2m": -3.6, "weather_code": 71},
+            "daily": {"time": ["2026-12-31"], "weather_code": [73],
+                      "temperature_2m_max": [30.2], "temperature_2m_min": [-8.1],
+                      "precipitation_probability_max": [80]},
+        }
+        self.error = None  # raised instead of answering
+        self.status = 200
+        self.requests = []
+        self.transport = httpx.MockTransport(self._answer)
+
+    def _answer(self, request):
+        self.requests.append(request.url)
+        if self.error:
+            raise self.error
+        if self.status != 200:
+            return httpx.Response(self.status, json={"error": True, "reason": "No"})
+        if request.url.host == "geocoding-api.open-meteo.com":
+            found = self.places.get(request.url.params["name"].lower())
+            # Without a match, there is no "results" at all.
+            return httpx.Response(200, json={"results": [found]} if found else {"id": 0})
+        assert request.url.host == "api.open-meteo.com"
+        return httpx.Response(200, json=self.forecast)
+
+
+@pytest.fixture
+def sky():
+    return FakeSky()
+
+
 @pytest.fixture
 def background(app, fake_voice, monkeypatch):
     from functools import partial
@@ -408,7 +448,8 @@ def background(app, fake_voice, monkeypatch):
 
 
 @pytest.fixture
-def window(app, ollama, tools, voice, background, game, routines, tmp_path, capfd):
+def window(app, ollama, tools, voice, background, game, routines, sky, tmp_path, capfd):
+    from computer.weather import Weather
     from config.settings import Settings, SettingsStore
     from interface.main_window import MainWindow
     from interface.status_ring import AIState
@@ -416,7 +457,9 @@ def window(app, ollama, tools, voice, background, game, routines, tmp_path, capf
 
     store = SettingsStore(tmp_path / "settings.json")
     store.save(Settings(host=ollama.host))
-    window = MainWindow(store, tools, voice, background, game, routines)
+    window = MainWindow(
+        store, tools, voice, background, game, routines, weather=Weather(sky.transport)
+    )
     window.show()
     wait_for(app, lambda: window.ring.state is AIState.READY)
     yield window

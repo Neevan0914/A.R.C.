@@ -93,6 +93,7 @@ class Settings:
     model: str = DEFAULT_MODEL
     host: str = DEFAULT_HOST
     user_name: str = ""
+    place: str = ""  # the town for the weather, or "" for no weather
     context_size: int = 8192
     thinking: bool = False
     always_listen: bool = False
@@ -118,6 +119,8 @@ class Settings:
                 log.warning("Ignoring an invalid Ollama address in the settings file")
         if isinstance(data.get("user_name"), str):
             settings.user_name = data["user_name"].strip()[:60]
+        if isinstance(data.get("place"), str):
+            settings.place = data["place"].strip()[:100]
         if data.get("context_size") in CONTEXT_SIZES:
             settings.context_size = data["context_size"]
         for name in ("thinking", "always_listen", "clip_when_closed"):

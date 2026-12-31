@@ -16,6 +16,7 @@
 - Game mode: say "Arc, game time" to clear the way and start your game (see below).
 - Routines: make your own commands, such as "Arc, homework mode" (see below).
 - Reminders and timers: say "Arc, remind me in 20 minutes to eat" (see below).
+- Daily briefing: say "Arc, good morning" (see below).
 - Performance check: ask "Arc, why is my game lagging?" (see below).
 - A sarcasm slider, from perfect butler to merciless (see below).
 - A command history that lists every action, and whether it worked.
@@ -32,6 +33,7 @@
 | Managing windows | "Snap Chrome to the left" |
 | Controlling media and volume | "Pause the music" |
 | Reminders, timers and alarms | "Remind me in 20 minutes to eat" |
+| Your daily briefing | "Good morning" |
 | Checking CPU, memory and battery | "How's my battery?" |
 | Finding out what slows things down | "Why is my game lagging?" |
 
@@ -116,6 +118,19 @@ When one is due, A.R.C. plays a chime and says it aloud. If you are in another w
 
 Reminders are saved in `reminders.json` next to your settings. They happen once: "every day" isn't possible yet. These phrases work without the AI model, and it can set reminders too when you say it differently.
 
+## Good morning
+
+Say or type "Arc, good morning", or "Arc, brief me". A.R.C. tells you:
+
+- the weather now, today's high and low, and the chance of rain or snow,
+- your reminders, timers and alarms for today, or the next one when today is empty,
+- your battery level, and whether it is charging,
+- what it thinks of the hour, as sarcastically as the slider allows.
+
+For the weather, open Settings and fill in **Your town**. If there are several with that name, add the state or country after a comma, such as "Portland, Maine". A.R.C. says which place it used, so you can hear if it picked the wrong one. Temperatures are in Fahrenheit for the United States and the few other places that use it, and in Celsius everywhere else.
+
+The weather is the one part that needs the internet. Your town is sent to [Open-Meteo](https://open-meteo.com) when you ask for a briefing, and nothing else about you is. If you leave the field empty, nothing is sent. The rest works offline, and the briefing doesn't need the AI model. You can ask about it afterwards, such as "do I need an umbrella?", and the AI answers from what the briefing said.
+
 ## Why is my game lagging?
 
 Ask "Arc, why is my game lagging?", said or typed. A.R.C. measures for two seconds, then tells you what holds the game back and what to do about it:
@@ -179,5 +194,7 @@ To build the single-file version, `dist\ARC.exe`:
 ```
 
 ## Credits
+
+Weather data by [Open-Meteo.com](https://open-meteo.com) (CC BY 4.0). It is free for personal use.
 
 Speech recognition: [Parakeet TDT 0.6B v2](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v2) by NVIDIA (CC BY 4.0). Voice: [Supertonic 3](https://huggingface.co/Supertone/supertonic-3) by Supertone (OpenRAIL). Speech detection: [Silero VAD](https://github.com/snakers4/silero-vad). Game listener: [Zipformer keyword spotter](https://github.com/k2-fsa/sherpa-onnx/releases/tag/kws-models) by k2-fsa (Apache 2.0). All run through [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx).

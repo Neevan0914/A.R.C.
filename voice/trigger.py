@@ -48,7 +48,10 @@ _ACTION = re.compile(
     r"|(?:[\w'’]+ ){1,3}(?:mode|routine)[.!]*$",  # a routine, such as "homework mode"
     re.IGNORECASE,
 )
-_QUESTION = re.compile(r"(?:what|who|how|when|where|why)(?:['’]s|\s+(?:is|are|time|much|many|long|do))\b", re.I)
+_QUESTION = re.compile(
+    r"(?:what|who|how|when|where|why)(?:['’]s|\s+(?:is|are|time|much|many|long|do))\b"
+    r"|(?:good )?morning[.!]*$|(?:brief me|(?:(?:my|the) )?(?:daily |morning )?briefing)\b", re.I,
+)
 
 # How strongly the second listen may lean towards hearing "Arc".
 LENIENT, STRICT = 7.0, 5.0
