@@ -33,6 +33,7 @@ class Tool:
     properties: dict = field(default_factory=dict)
     # Returns why an action needs confirmation, or None when it is safe.
     risk: Callable[..., str | None] = lambda **_: None
+    for_ai: bool = True  # False: only the app itself uses it, so the AI never sees it
 
     def schema(self) -> dict:
         return {
@@ -102,21 +103,28 @@ class ToolBox:
         self._tools = {tool.name: tool for tool in tools}
         self._ids = itertools.count(1)
 
+    def new_id(self) -> int:
+        """For an action that the history lists, but that isn't a tool."""
+        return next(self._ids)
+
     def schemas(self) -> list[dict]:
-        return [tool.schema() for tool in self._tools.values()]
+        return [tool.schema() for tool in self._tools.values() if tool.for_ai]
 
     async def execute(
-        self, name: str, arguments: object, confirm: Confirm, notify: Notify
+        self, name: str | Tool, arguments: object, confirm: Confirm, notify: Notify
     ) -> str:
-        """Run one tool call. Always returns a truthful result for the AI."""
-        event_id = next(self._ids)
+        """Run one tool call. Always returns a truthful result for the AI.
+
+        The AI only ever sends names. A Tool comes from A.R.C.'s own code.
+        """
+        event_id = self.new_id()
         title = "Unknown action"
 
         def report(status: ToolStatus, detail: str = "") -> None:
             notify(ToolEvent(event_id, title, status, detail))
 
         try:
-            tool = self._tools.get(name)
+            tool = name if isinstance(name, Tool) else self._tools.get(name)
             if tool is None:
                 raise ToolError("A.R.C. has no such action.")
             title = tool.name.replace("_", " ").capitalize()
@@ -144,7 +152,7 @@ class ToolBox:
         except TimeoutError:
             message = "It took too long, and may still finish by itself."
         except Exception:
-            log.exception("Tool %s failed", name)
+            log.exception("Tool %s failed", getattr(name, "name", name))
             message = "Something went wrong. Details are in arc.log."
         report(ToolStatus.FAILED, message)
         return f"FAILED. {message}"

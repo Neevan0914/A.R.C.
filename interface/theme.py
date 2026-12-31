@@ -15,6 +15,10 @@ BLUE = "#3b82f6"
 AMBER = "#f2b65a"
 RED = "#f2727f"
 
+def asset(name: str) -> str:
+    return f"{_ASSETS}/{name}"
+
+
 FONTS = ["Segoe UI Variable Text", "Segoe UI", "Inter", "Noto Sans"]
 
 STYLESHEET = f"""
@@ -28,6 +32,7 @@ QLabel {{ background: transparent; }}
 #panel {{ background: {PANEL}; border: 1px solid {BORDER}; border-radius: 12px; }}
 #settingsPanel {{ background: {PANEL}; border-left: 1px solid {BORDER}; }}
 #panelTitle {{ font-size: 15px; font-weight: 600; }}
+#figure {{ font-size: 15px; font-weight: 600; }}
 #meterValue {{ font-size: 20px; font-weight: 600; }}
 #stateLabel {{ font-size: 15px; font-weight: 500; }}
 #speaker {{ color: {MUTED}; font-size: 12px; font-weight: 600; }}
@@ -47,6 +52,9 @@ QTextBrowser {{
     background: transparent; border: none; selection-background-color: {BLUE};
 }}
 
+QPushButton#mic {{ padding: 0; }}
+QPushButton#mic:checked {{ background: {CYAN}; border-color: {CYAN}; }}
+
 #composer {{ background: {PANEL}; border: 1px solid {BORDER}; border-radius: 12px; }}
 #composer[focused="true"] {{ border-color: {CYAN}; }}
 QPlainTextEdit {{
@@ -61,6 +69,27 @@ QPushButton:hover {{ border-color: #35507a; background: #1c2a42; }}
 QPushButton:pressed {{ background: {PANEL}; }}
 QPushButton:focus {{ border-color: {CYAN}; }}
 QPushButton:disabled {{ color: #5d6d85; background: {PANEL}; }}
+QPushButton#listItem {{ text-align: left; }}
+#sliderValue {{ color: {CYAN}; font-size: 13px; font-weight: 600; }}
+QSlider {{ min-height: 24px; }}
+QSlider::groove:horizontal {{ height: 4px; border-radius: 2px; background: #2a3b57; }}
+QSlider::sub-page:horizontal {{ border-radius: 2px; background: {CYAN}; }}
+QSlider::handle:horizontal {{
+    width: 14px; margin: -6px 0; border-radius: 8px;
+    background: {TEXT}; border: 1px solid {BORDER};
+}}
+QSlider::handle:horizontal:hover {{ border-color: {CYAN}; }}
+QSlider::handle:horizontal:focus {{ background: {CYAN}; border-color: {TEXT}; }}
+#clipList {{ background: transparent; border: none; outline: none; }}
+#listRow {{ background: {BACKGROUND}; border: 1px solid {BORDER}; border-radius: 8px; }}
+#countdown {{ color: {CYAN}; font-size: 13px; }}
+QPushButton#cancelReminder {{
+    padding: 0; border: none; background: transparent; color: {MUTED}; font-size: 16px;
+}}
+QPushButton#cancelReminder:hover, QPushButton#cancelReminder:focus {{
+    color: {TEXT}; background: {RAISED};
+}}
+QPushButton#small {{ padding: 3px 8px; font-size: 12px; }}
 QPushButton#primary {{
     background: {CYAN}; color: #06222b; border: 1px solid {CYAN}; font-weight: 600;
 }}

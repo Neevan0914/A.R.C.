@@ -37,6 +37,10 @@ _SENSITIVE = re.compile(
 )
 
 
+class NotFound(ToolError):
+    """Nothing has that name."""
+
+
 @dataclass(frozen=True)
 class App:
     name: str
@@ -94,7 +98,7 @@ def find_best(query: str, names: list[str]) -> str:
         if matches:
             options = ", ".join(sorted(matches, key=len)[:6])
             raise ToolError(f"“{query}” could mean more than one thing: {options}.")
-    raise ToolError(f"Nothing called “{query}” was found.")
+    raise NotFound(f"Nothing called “{query}” was found.")
 
 
 class AppLauncher:
@@ -105,12 +109,19 @@ class AppLauncher:
         self._apps: list[App] = []
         self._loaded_at = float("-inf")
 
-    def find(self, query: str) -> App:
+    def all(self) -> list[App]:
         if time.monotonic() - self._loaded_at > self.CACHE_SECONDS:
             self._apps = self._list_apps()
             self._loaded_at = time.monotonic()
-        name = find_best(query, list({app.name for app in self._apps}))
-        return next(app for app in self._apps if app.name == name)
+        return self._apps
+
+    def find(self, query: str) -> App:
+        apps = self.all()
+        name = find_best(query, list({app.name for app in apps}))
+        return next(app for app in apps if app.name == name)
+
+    def start(self, app: App) -> None:
+        self._start(app)
 
     def risk(self, name: str) -> str | None:
         app = self.find(name)

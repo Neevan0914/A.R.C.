@@ -113,8 +113,21 @@ class SystemPanel(QFrame):
         self._timer = QTimer(self)
         self._timer.setInterval(1000)
         self._timer.timeout.connect(self.refresh)
-        self._timer.start()
         self.refresh()
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        self._timer.start()
+
+    def hideEvent(self, event) -> None:
+        super().hideEvent(event)
+        self._timer.stop()
+
+    def set_compact(self, compact: bool) -> None:
+        """Leave out the CPU graph, to make room in a low window."""
+        self.layout().setSpacing(10 if compact else 18)
+        self._cpu_graph.setVisible(not compact)
+        self.cpu.detail.setVisible(not compact)
 
     def refresh(self) -> None:
         self.show_snapshot(self._monitor.read())

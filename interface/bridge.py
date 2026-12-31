@@ -8,9 +8,18 @@ from contextlib import aclosing
 
 from PySide6.QtCore import QObject, Signal
 
+from computer.screen import TakePicture
+from computer.system_info import SystemMonitor
+from computer.weather import Weather
 from config.settings import Settings
 from core.assistant import Assistant
+from core.briefing import briefing_tool
+from core.game_mode import GameMode
+from core.gaming_stats import GamingStats
+from core.memories import Memories
 from core.ollama_client import OllamaError
+from core.reminders import Reminders, reminder_tools
+from core.routines import Routines
 from core.tools import ConfirmRequest, Tool, ToolBox, ToolEvent
 from utils.async_runner import AsyncRunner
 
@@ -30,14 +39,29 @@ class AssistantBridge(QObject):
     text_received = Signal(int, str)
     tool_changed = Signal(int, object)  # ToolEvent
     confirm_needed = Signal(int, object)  # ConfirmRequest
+    acted = Signal(object)  # ToolEvent of an action the app started itself
     finished = Signal(int, object)  # the final ChatChunk
     stopped = Signal(int)
     failed = Signal(int, str)
+    game_choices = Signal(list, list, list)  # games, other apps, open programs
 
-    def __init__(self, settings: Settings, tools: list[Tool]) -> None:
+    def __init__(
+        self, settings: Settings, tools: list[Tool], game: GameMode, routines: Routines,
+        reminders: Reminders, weather: Weather, memories: Memories,
+        camera: TakePicture | None = None, stats: GamingStats | None = None,
+    ) -> None:
         super().__init__()
         self._runner = AsyncRunner()
-        self._assistant = Assistant(settings, ToolBox(tools))
+        self._toolbox = ToolBox([
+            *tools, *reminder_tools(reminders),
+            briefing_tool(
+                reminders, weather, SystemMonitor(), lambda: self._assistant.settings.place
+            ),
+        ])
+        self._assistant = Assistant(
+            settings, self._toolbox, game, routines, reminders, memories, camera, stats
+        )
+        self._game = game
         self._task: asyncio.Task | None = None
         # Starting, stopping and clearing happen strictly one after another.
         self._lock = asyncio.Lock()
@@ -45,8 +69,14 @@ class AssistantBridge(QObject):
         self._question: ConfirmRequest | None = None
         self._answer: asyncio.Future[bool] | None = None
 
+    def new_action_id(self) -> int:
+        return self._toolbox.new_id()
+
     def refresh_models(self) -> None:
         self._runner.submit(self._refresh_models())
+
+    def list_game_choices(self) -> None:
+        self._runner.submit(self._list_game_choices())
 
     def ask(self, text: str, model: str) -> int:
         self._next_id += 1
@@ -55,6 +85,14 @@ class AssistantBridge(QObject):
 
     def stop(self) -> None:
         self._runner.submit(self._stop())
+
+    def act(self, tool: str) -> None:
+        """Run an action without the AI. It is refused if it needs confirmation."""
+        self._runner.submit(self._act(tool))
+
+    def release_model(self, model: str) -> None:
+        """Stop the reply and free the AI's graphics memory. The next question reloads it."""
+        self._runner.submit(self._release_model(model))
 
     def answer_confirmation(self, request: ConfirmRequest, confirmed: bool) -> None:
         self._runner.submit(self._answer_confirmation(request, confirmed))
@@ -82,6 +120,13 @@ class AssistantBridge(QObject):
         except Exception:
             log.exception("Listing models failed")
             self.connection_failed.emit("Something went wrong while contacting Ollama.")
+
+    async def _list_game_choices(self) -> None:
+        try:
+            self.game_choices.emit(*await asyncio.to_thread(self._game.choices))
+        except Exception:
+            log.exception("Listing games failed")
+            self.game_choices.emit([], [], [])
 
     async def _start(self, request_id: int, text: str, model: str) -> None:
         async with self._lock:
@@ -123,6 +168,20 @@ class AssistantBridge(QObject):
         except Exception:
             log.exception("Reply failed")
             self.failed.emit(request_id, "Something went wrong. Details are in arc.log.")
+
+    async def _act(self, tool: str) -> None:
+        async def refuse(_: ConfirmRequest) -> bool:
+            return False
+
+        await self._toolbox.execute(tool, {}, refuse, self.acted.emit)
+
+    async def _release_model(self, model: str) -> None:
+        async with self._lock:
+            await self._cancel_reply()
+            try:
+                await self._assistant.unload(model)
+            except OllamaError as exc:
+                log.info("The AI model was not unloaded: %s", exc)
 
     async def _answer_confirmation(self, request: ConfirmRequest, confirmed: bool) -> None:
         # Compared by identity: a late click must not answer a newer question.

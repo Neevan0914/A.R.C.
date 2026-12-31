@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
+import time
 from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
 
@@ -62,6 +64,53 @@ class OllamaClient:
         except (ValueError, KeyError, TypeError, AttributeError) as exc:
             raise OllamaError(f"The server at {self.host} is not Ollama.") from exc
 
+    async def about(self, model: str) -> dict:
+        """What Ollama knows about a model, such as whether it can see pictures."""
+        try:
+            response = await self._http.post("/api/show", json={"model": model})
+            if response.status_code != 200:
+                raise self._error_from(model, response.status_code, response.content)
+            about = response.json()
+        except httpx.HTTPError as exc:
+            raise self._unavailable() from exc
+        except ValueError as exc:
+            raise OllamaError("Ollama sent a reply that could not be read.") from exc
+        return about if isinstance(about, dict) else {}
+
+    async def unload(self, model: str, seconds: float = 8.0) -> int | None:
+        """Free the memory the model uses now, instead of after ten minutes.
+
+        Waits until Ollama confirms it. Returns the size in bytes, or None if the model
+        wasn't loaded.
+        """
+        try:
+            size = (await self._loaded()).get(model)
+            if size is None:
+                return None
+            response = await self._http.post(
+                "/api/generate", json={"model": model, "keep_alive": 0}
+            )
+            response.raise_for_status()
+            deadline = time.monotonic() + seconds
+            while model in await self._loaded():
+                if time.monotonic() > deadline:
+                    raise OllamaError("Ollama has not unloaded the AI yet.")
+                await asyncio.sleep(0.1)
+            return size
+        except httpx.HTTPStatusError as exc:
+            raise OllamaError("Ollama could not unload the AI.") from exc
+        except httpx.HTTPError as exc:
+            raise self._unavailable() from exc
+        except (ValueError, KeyError, TypeError, AttributeError) as exc:
+            raise OllamaError("Ollama sent a reply that could not be read.") from exc
+
+    async def _loaded(self) -> dict[str, int]:
+        """The models in memory, with their size in bytes."""
+        response = await self._http.get("/api/ps")
+        response.raise_for_status()
+        models = response.json().get("models") or []
+        return {m["name"]: m.get("size") or 0 for m in models}
+
     async def chat(
         self,
         model: str,
@@ -70,6 +119,7 @@ class OllamaClient:
         think: bool,
         options: dict,
         tools: list[dict] | None = None,
+        keep_alive: str = "10m",
     ) -> AsyncIterator[ChatChunk]:
         """Stream a reply. Closing the iterator makes Ollama stop generating."""
         body = {
@@ -78,7 +128,7 @@ class OllamaClient:
             "stream": True,
             "think": think,
             "options": options,
-            "keep_alive": "10m",
+            "keep_alive": keep_alive,
         }
         if tools:
             body["tools"] = tools

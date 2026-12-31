@@ -3,6 +3,7 @@ from datetime import datetime
 
 import pytest
 
+from conftest import chat_in
 from config.settings import Settings, SettingsStore, normalize_host
 from core.assistant import Assistant, pick_model, system_prompt
 from core.conversation import Conversation
@@ -34,7 +35,7 @@ def test_reply_and_follow_up_share_context(ollama):
     assert ask(assistant, "hi") == "Hello there"
     ask(assistant, "and again?")
     sent = ollama.requests[1]["messages"]
-    assert [m["content"] for m in sent[1:]] == ["hi", "Hello there", "and again?"]
+    assert chat_in(sent) == ["hi", "Hello there", "and again?"]
     assert sent[0]["role"] == "system"
 
 
@@ -143,3 +144,12 @@ def test_normalize_host():
     for bad in ("", "ftp://x", "http://", "http://x:99999", "http://x/path"):
         with pytest.raises(ValueError):
             normalize_host(bad)
+
+
+def test_examples_without_tools_have_no_tool_calls():
+    from core.assistant import examples
+
+    plain = examples(can_act=False)
+    assert [m["role"] for m in plain] == ["user", "assistant"] * 4
+    assert not any("tool_calls" in m for m in plain)
+    assert any("tool_calls" in m for m in examples(can_act=True))
