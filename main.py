@@ -8,6 +8,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor, QFont, QPalette
 from PySide6.QtWidgets import QApplication
 
+from computer.toolset import build_tools
 from config.settings import SettingsStore, app_data_dir
 from interface import theme
 from interface.main_window import MainWindow
@@ -32,7 +33,7 @@ def create_app(argv: list[str]) -> QApplication:
 def main() -> int:
     setup_logging(app_data_dir())
     app = create_app(sys.argv)
-    window = MainWindow(SettingsStore())
+    window = MainWindow(SettingsStore(), build_tools())
     window.show()
     return app.exec()
 

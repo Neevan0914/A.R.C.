@@ -2,42 +2,53 @@
 
 from __future__ import annotations
 
+import json
+
+Message = dict[str, object]
+
 
 def estimate_tokens(text: str) -> int:
     """Rough, deliberately high estimate: about three characters per token."""
     return len(text) // 3 + 8
 
 
+def _turn_tokens(turn: list[Message]) -> int:
+    return sum(
+        estimate_tokens(str(m["content"]))
+        + (estimate_tokens(json.dumps(m["tool_calls"])) if "tool_calls" in m else 0)
+        for m in turn
+    )
+
+
 class Conversation:
+    """A list of turns. A turn is a question and everything that followed it.
+
+    Whole turns are kept or dropped, so the model never sees a reply without its
+    question, or the result of an action without the request for it.
+    """
+
     def __init__(self) -> None:
-        self._messages: list[dict[str, str]] = []
+        self._turns: list[list[Message]] = []
 
     def __len__(self) -> int:
-        return len(self._messages)
+        return len(self._turns)
 
-    def add(self, role: str, content: str) -> None:
-        self._messages.append({"role": role, "content": content})
-
-    def drop_last(self) -> None:
-        self._messages.pop()
+    def add_turn(self, turn: list[Message]) -> None:
+        self._turns.append(turn)
 
     def clear(self) -> None:
-        self._messages.clear()
+        self._turns.clear()
 
-    def build_prompt(self, system: str, token_budget: int) -> list[dict[str, str]]:
-        """System prompt plus as many recent messages as fit in the budget.
-
-        The newest message is always kept, and the kept history always starts
-        with a user message so the model never sees a reply without its question.
-        """
-        remaining = token_budget - estimate_tokens(system)
-        kept: list[dict[str, str]] = []
-        for message in reversed(self._messages):
-            remaining -= estimate_tokens(message["content"])
-            if kept and remaining < 0:
+    def build_prompt(
+        self, system: str, current: list[Message], token_budget: int
+    ) -> list[Message]:
+        """System prompt, as many recent turns as fit, and the current turn."""
+        remaining = token_budget - estimate_tokens(system) - _turn_tokens(current)
+        kept: list[list[Message]] = []
+        for turn in reversed(self._turns):
+            remaining -= _turn_tokens(turn)
+            if remaining < 0:
                 break
-            kept.append(message)
-        kept.reverse()
-        while len(kept) > 1 and kept[0]["role"] != "user":
-            kept.pop(0)
-        return [{"role": "system", "content": system}, *kept]
+            kept.append(turn)
+        history = [message for turn in reversed(kept) for message in turn]
+        return [{"role": "system", "content": system}, *history, *current]

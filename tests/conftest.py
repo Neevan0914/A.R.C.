@@ -26,6 +26,9 @@ class FakeOllama:
         self.break_after: int | None = None  # drop the connection after N pieces
         self.done_reason = "stop"
         self.supports_thinking = True
+        self.supports_tools = True
+        # Tool calls to make, one list per request, before giving the normal reply.
+        self.tool_rounds: list[list[tuple[str, dict]]] = []
         self.requests: list[dict] = []
         self.client_left = threading.Event()
         fake = self
@@ -50,12 +53,22 @@ class FakeOllama:
                 if body["think"] and not fake.supports_thinking:
                     self.send_json(400, {"error": '"m" does not support thinking'})
                     return
+                if body.get("tools") and not fake.supports_tools:
+                    self.send_json(400, {"error": '"m" does not support tools'})
+                    return
                 if fake.error:
                     self.send_json(fake.error[0], {"error": fake.error[1]})
                     return
                 self.send_response(200)
                 self.end_headers()
+                calls = fake.tool_rounds.pop(0) if fake.tool_rounds else []
                 try:
+                    if calls:
+                        self.line({"message": {"content": "", "tool_calls": [
+                            {"function": {"name": n, "arguments": a}} for n, a in calls
+                        ]}, "done": False})
+                        self.line({"message": {"content": ""}, "done": True})
+                        return
                     for text in fake.thoughts:
                         self.line({"message": {"content": "", "thinking": text}, "done": False})
                     for index, text in enumerate(fake.reply):
@@ -84,6 +97,67 @@ class FakeOllama:
     def close(self) -> None:
         self.server.shutdown()
         self.server.server_close()
+
+
+class FakeDesktop:
+    """Records window and media actions instead of doing them."""
+
+    def __init__(self) -> None:
+        self.titles = ["Untitled - Notepad", "Spotify Premium"]
+        self.log: list[tuple] = []
+
+    def windows(self):
+        from computer.windows_api import Window
+
+        return [Window(i, t) for i, t in enumerate(self.titles, 1)]
+
+    def focus(self, window):
+        self.log.append(("focus", window.title))
+
+    def show(self, window, how):
+        self.log.append((how, window.title))
+
+    def snap(self, window, side):
+        self.log.append(("snap", side, window.title))
+
+    def close(self, window):
+        self.log.append(("close", window.title))
+
+    def press_media_key(self, action, times=1):
+        self.log.append(("key", action, times))
+
+
+@pytest.fixture
+def desktop():
+    return FakeDesktop()
+
+
+@pytest.fixture
+def started():
+    """Names of the apps and files that were opened."""
+    return []
+
+
+@pytest.fixture
+def tools(desktop, started, tmp_path):
+    from computer.apps import App, AppLauncher
+    from computer.files import FileFinder
+    from computer.toolset import build_tools
+
+    folder = tmp_path / "Documents"
+    folder.mkdir()
+    for name in ("Resume 2026.pdf", "resume-old.docx", "resume tool.exe", "notes.txt"):
+        (folder / name).write_text("x")
+    apps = [
+        App("Google Chrome", "Chrome"), App("Notepad", "Notepad"), App("Spotify", "Spotify"),
+        App("Windows PowerShell", "ps"), App("Visual Studio Code", "code"),
+        App("Visual Studio 2022", "vs"), App("Uninstall Spotify", "un"),
+    ]
+    return build_tools(
+        AppLauncher(lambda: apps, lambda app: started.append(app.name)),
+        FileFinder([folder], lambda p: started.append(p.name), lambda p: started.append(p)),
+        desktop,
+    )
 
 
 @pytest.fixture

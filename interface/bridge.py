@@ -11,6 +11,7 @@ from PySide6.QtCore import QObject, Signal
 from config.settings import Settings
 from core.assistant import Assistant
 from core.ollama_client import OllamaError
+from core.tools import ConfirmRequest, Tool, ToolBox, ToolEvent
 from utils.async_runner import AsyncRunner
 
 log = logging.getLogger(__name__)
@@ -27,16 +28,22 @@ class AssistantBridge(QObject):
     connection_failed = Signal(str)
     thinking = Signal(int)
     text_received = Signal(int, str)
+    tool_changed = Signal(int, object)  # ToolEvent
+    confirm_needed = Signal(int, object)  # ConfirmRequest
     finished = Signal(int, object)  # the final ChatChunk
     stopped = Signal(int)
     failed = Signal(int, str)
 
-    def __init__(self, settings: Settings) -> None:
+    def __init__(self, settings: Settings, tools: list[Tool]) -> None:
         super().__init__()
         self._runner = AsyncRunner()
-        self._assistant = Assistant(settings)
+        self._assistant = Assistant(settings, ToolBox(tools))
         self._task: asyncio.Task | None = None
+        # Starting, stopping and clearing happen strictly one after another.
+        self._lock = asyncio.Lock()
         self._next_id = 0
+        self._question: ConfirmRequest | None = None
+        self._answer: asyncio.Future[bool] | None = None
 
     def refresh_models(self) -> None:
         self._runner.submit(self._refresh_models())
@@ -47,7 +54,10 @@ class AssistantBridge(QObject):
         return self._next_id
 
     def stop(self) -> None:
-        self._runner.submit(self._cancel_reply())
+        self._runner.submit(self._stop())
+
+    def answer_confirmation(self, request: ConfirmRequest, confirmed: bool) -> None:
+        self._runner.submit(self._answer_confirmation(request, confirmed))
 
     def new_conversation(self) -> None:
         self._runner.submit(self._clear())
@@ -74,13 +84,30 @@ class AssistantBridge(QObject):
             self.connection_failed.emit("Something went wrong while contacting Ollama.")
 
     async def _start(self, request_id: int, text: str, model: str) -> None:
-        await self._cancel_reply()
-        self._task = asyncio.create_task(self._reply(request_id, text, model))
+        async with self._lock:
+            await self._cancel_reply()
+            self._task = asyncio.create_task(self._reply(request_id, text, model))
+
+    async def _stop(self) -> None:
+        async with self._lock:
+            await self._cancel_reply()
 
     async def _reply(self, request_id: int, text: str, model: str) -> None:
         final = None
+
+        async def confirm(request: ConfirmRequest) -> bool:
+            self._question = request
+            self._answer = asyncio.get_running_loop().create_future()
+            self.confirm_needed.emit(request_id, request)
+            return await self._answer
+
+        def notify(event: ToolEvent) -> None:
+            self.tool_changed.emit(request_id, event)
+
         try:
-            async with aclosing(self._assistant.ask(text, model)) as stream:
+            async with aclosing(
+                self._assistant.ask(text, model, confirm, notify)
+            ) as stream:
                 async for chunk in stream:
                     if chunk.thinking:
                         self.thinking.emit(request_id)
@@ -97,21 +124,29 @@ class AssistantBridge(QObject):
             log.exception("Reply failed")
             self.failed.emit(request_id, "Something went wrong. Details are in arc.log.")
 
+    async def _answer_confirmation(self, request: ConfirmRequest, confirmed: bool) -> None:
+        # Compared by identity: a late click must not answer a newer question.
+        if request is self._question and self._answer and not self._answer.done():
+            self._answer.set_result(confirmed)
+
     async def _cancel_reply(self) -> None:
+        """Stop the reply and wait until it has ended. Call with the lock held."""
         task, self._task = self._task, None
         if task and not task.done():
             task.cancel()
             await asyncio.wait([task])
 
     async def _clear(self) -> None:
-        await self._cancel_reply()
-        self._assistant.conversation.clear()
+        async with self._lock:
+            await self._cancel_reply()
+            self._assistant.conversation.clear()
 
     async def _apply(self, settings: Settings) -> None:
-        await self._cancel_reply()
-        self._assistant.settings = settings
+        async with self._lock:
+            await self._cancel_reply()
+            self._assistant.settings = settings
         await self._refresh_models()
 
     async def _close(self) -> None:
-        await self._cancel_reply()
+        await self._stop()
         await self._assistant.close()
