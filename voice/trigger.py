@@ -17,7 +17,7 @@ _PAUSE = r"[\s,.!?:;–—-]*"
 _CLEAR = re.compile(
     _START + r"(?:a\.\s?r\.\s?c\b\.?"
     r"|(?:arc|ark|arck|orc|ork|orck|orke|awk|auk|ock)(?!['’\-\w])"
-    r"|arc(?=(?:open|close|clip|game|turn|play|what)\b)"  # sometimes written as one word
+    r"|arc(?=(?:open|close|clip|game|turn|play|type|what)\b)"  # sometimes written as one word
     r"|(?:arch|art)(?=\s*[,.!?:]))" + _PAUSE,
     re.IGNORECASE,
 )
@@ -42,8 +42,9 @@ _ACTION = re.compile(
     r"(?:open|close|clip|click|game|play|pause|resume|turn|search|find|look up|mute|unmute|skip|snap|minimi[sz]e"
     r"|maximi[sz]e|restore|show|switch|set|stop|start|launch|go to|bring|move|next|previous|tell me"
     r"|volume|remind|reminder|timer|snooze|cancel|wake me|list my"
-    r"|remember|memori[sz]e|keep in mind|don['’]?t (?:let me )?forget|forget (?!it\b|about it\b|that$))"
+    r"|type|dictate|remember|memori[sz]e|keep in mind|don['’]?t (?:let me )?forget|forget (?!it\b|about it\b|that$))"
     r"(?:s|ed|ped)?\b"
+    r"|(?:please\s+)?(?:write (?:this|that|what i)|take (?:a )?dictation|dictation)\b"
     # A timer, such as "ten minute timer", and "what reminders do I have?"
     r"|(?:an? )?[\w-]+ (?:second|minute|hour) (?:[\w'’-]+ )?timer\b"
     r"|(?:what|which) (?:reminders|timers|alarms)\b"

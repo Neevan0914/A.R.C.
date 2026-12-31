@@ -13,6 +13,7 @@
 - Voice: talk to A.R.C., and it answers aloud (see below).
 - Learning how you say "Arc", for when it is often misheard (see below).
 - Game clips: say "Arc, clip that" to keep the last seconds of a game (see below).
+- Dictation: say "Arc, type this", and what you say next is typed into any app (see below).
 - Clip gallery: say "Arc, show my clips" to watch, rename and delete them (see below).
 - Game mode: say "Arc, game time" to clear the way and start your game (see below).
 - Routines: make your own commands, such as "Arc, homework mode" (see below).
@@ -43,6 +44,7 @@
 | Checking CPU, memory and battery | "How's my battery?" |
 | Finding out what slows things down | "Why is my game lagging?" |
 | Your playtime | "How long have I played today?" |
+| Typing what you say into an app | "Type this" |
 | Your saved clips | "Show my clips" |
 
 **Safety.** The AI can only pick from this fixed list. Text it writes is never run as code or as a command. Three things need three separate confirmations: closing a window or the apps you picked for game mode or a routine, opening a file that could run a program, and opening a system tool such as PowerShell or the Registry Editor. A confirmation that isn't answered within a minute counts as a no. The AI can't delete or change files. Only you can, for your own clips: renaming and deleting them works with buttons in the clip gallery, and deleting takes three clicks.
@@ -62,6 +64,24 @@ Open Settings and press **Teach A.R.C. my "Arc"**, then say "Arc" five times wit
 Words that sound close to your "Arc" could then set it off a little more often. While always listening, a sound that is close only counts on its own, or when a request such as "open Spotify" follows. **Forget it** goes back to how it was. This doesn't change the small listener for "Arc, clip that" when A.R.C. is closed.
 
 Your speech is processed on your computer and is never sent anywhere or saved. If you teach it your "Arc", only the pattern of the sound is kept, in `my-arc.npz` next to your settings, not a recording. The speech models use the processor, so the graphics card stays free for the AI model. They take about 1 GB of memory once you first use voice. Sensitive actions always need clicks to confirm, never just your voice.
+
+## Dictation
+
+Say "Arc, type this", wait for the chime, and talk. A.R.C. types what you say into the app you are using, a sentence at a time, whenever you pause. Say "Arc, stop" when you're done. It also ends after 15 seconds of silence.
+
+- "Arc, type I'll be ten minutes late" types that straight away, and then keeps going.
+- "Arc, type this in Discord" switches to Discord first. The app has to be open.
+- You can type "type this" in the message box too, or "type: see you at eight" for only those words.
+
+**Where the words go.** Click in the text field first, because A.R.C. types wherever the cursor is. If you start from A.R.C.'s own window, for example with the microphone button, it goes back to the app you used before. If there is none, the words wait in A.R.C.'s message box, and aren't sent.
+
+**It never presses Enter.** So a message is only sent, and a command only runs, when you do that yourself. There is no way to dictate a new line.
+
+**It never types into the wrong window.** If you switch to another one, dictation ends, and A.R.C. shows you the words it didn't type. It can't tell whether the cursor is in a text field, though. In a website or game without one, letters may work as shortcuts.
+
+**Everything is text.** While you dictate, "Arc, open Spotify" is typed like anything else. Only "Arc, stop" works, or clicking the microphone.
+
+Your words aren't saved, and the command history only shows which app they went to. Windows doesn't let A.R.C. type into apps that run as administrator. A.R.C.'s window has to be open or minimized, not closed.
 
 ## How sarcastic it is
 
@@ -249,7 +269,7 @@ You need Windows 11, [Python 3.11 or newer](https://www.python.org/downloads/) a
 |---|---|
 | `main.py` | Starts the app |
 | `core/` | The AI brain: Ollama client, conversation memory, tool checks and confirmations, routines, reminders, long-term memory, looking at the screen, playtime |
-| `computer/` | The actions: apps, files, websites, windows, media, games, game clips and their gallery, music, system information, performance, pictures of the screen |
+| `computer/` | The actions: apps, files, websites, windows, typing, media, games, game clips and their gallery, music, system information, performance, pictures of the screen |
 | `voice/` | Listening, the "Arc" trigger, speech recognition and speech, and the small listener for games |
 | `interface/` | The PySide6 window |
 | `config/` | Settings |

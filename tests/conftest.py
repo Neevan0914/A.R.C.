@@ -145,6 +145,10 @@ class FakeDesktop:
         self.videos: Path | None = None
         self.programs = {"Untitled - Notepad": "notepad.exe", "Spotify Premium": "spotify.exe"}
         self.front = ("", "")  # the program file and the title
+        self.window = None  # the one in use, or None for A.R.C. itself
+        self.minimized: set[str] = set()
+        self.typed: list[tuple[str, str]] = []  # the window's title, and what was typed there
+        self.admin: set[str] = set()  # titles that can't be typed into
         self.stubborn: set[str] = set()  # titles that stay open when asked to close
         self.background: set[str] = set()  # programs that keep running without a window
 
@@ -155,6 +159,27 @@ class FakeDesktop:
 
     def focus(self, window):
         self.log.append(("focus", window.title))
+        self.use(window.title)
+
+    def use(self, title):
+        """Put this window in front, or A.R.C. itself with ""."""
+        from computer.windows_api import Window
+
+        self.window = Window(hash(title), title) if title else None
+
+    def front_window(self):
+        return self.window
+
+    def on_screen(self, window):
+        return window.title in self.titles and window.title not in self.minimized
+
+    def type_text(self, window, text, check):
+        from core.tools import ToolError
+
+        if window.title in self.admin:
+            raise ToolError("It runs as administrator.")
+        check()
+        self.typed.append((window.title, text))
 
     def show(self, window, how):
         self.log.append((how, window.title))

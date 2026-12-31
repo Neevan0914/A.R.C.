@@ -28,6 +28,7 @@ from computer.games import GameSpotter
 from computer.music import MusicPlayer
 from computer.screen import TakePicture
 from computer.system_info import SystemMonitor
+from computer.typist import Typist
 from computer.weather import Weather
 from config.settings import Routine, Settings, SettingsStore
 from core import tone
@@ -45,6 +46,7 @@ from interface.clip_gallery import ClipGallery
 from interface.confirm_card import ConfirmCard
 from interface.conversation_panel import ConversationPanel
 from interface.background import Background
+from interface.dictation import Dictation
 from interface.history_panel import HistoryPanel
 from interface.icon import app_icon
 from interface.reminder_panel import MAX_ROWS, ReminderPanel
@@ -55,6 +57,7 @@ from interface.teach_card import TeachCard
 from interface.voice_controller import MicState, VoiceController
 from interface.voice_setup_card import VoiceSetupCard
 from voice import clip_lines
+from voice.dictation import Start, find_dictation
 
 log = logging.getLogger(__name__)
 CHECK_INTERVAL_MS = 10_000
@@ -118,6 +121,9 @@ class MainWindow(QMainWindow):
         self.gallery = ClipGallery(library or ClipLibrary(store.path.with_name("clips.json")))
         self.voice = voice or VoiceController()
         self.background = background or Background(app_icon())
+        self.dictation = Dictation(Typist(game.desktop), self.bridge.new_action_id)
+        self._typing_into = ""
+        self._explained_typing = False
         self._clipping = False
         self._clip_line = ""  # the latest line, so it isn't repeated
         self._quitting = False
@@ -265,6 +271,13 @@ class MainWindow(QMainWindow):
         self.voice.levels.connect(self.ring.set_levels)
         self.voice.triggered.connect(lambda: self.state_label.setText("Yes?"))
         self.voice.command.connect(self._on_command)
+        self.voice.dictation_started.connect(self._on_dictation)
+        self.voice.dictated.connect(self.dictation.add)
+        self.dictation.aimed.connect(self._on_typing_into)
+        self.dictation.for_box.connect(self._put_in_box)
+        self.dictation.failed.connect(self.voice.stop_dictation)
+        self.dictation.changed.connect(self.history.record)
+        self.dictation.ended.connect(self._on_dictation_ended)
         self.voice.ignored.connect(self._on_ignored)
         self.voice.speaking.connect(self._on_speaking)
         self.voice.failed.connect(self.conversation.show_error)
@@ -308,10 +321,12 @@ class MainWindow(QMainWindow):
         """The state when no reply is being generated."""
         if self._speaking:
             self._set_state(AIState.SPEAKING)
-        elif self.voice.mic in (MicState.ONCE, MicState.LEARNING):
+        elif self.voice.mic in (MicState.ONCE, MicState.LEARNING, MicState.DICTATING):
             self._set_state(AIState.LISTENING)
             if self.voice.mic is MicState.LEARNING:
                 self.state_label.setText("Listening")
+            elif self.voice.mic is MicState.DICTATING and self._typing_into:
+                self.state_label.setText(f"Typing into {self._typing_into}")
         else:
             self._set_state(AIState.READY if self._model else AIState.OFFLINE)
 
@@ -331,7 +346,11 @@ class MainWindow(QMainWindow):
             self.teach_card.start()
         else:
             self.teach_card.stop()
-        self.conversation.set_listening(state in (MicState.ONCE, MicState.PREPARING))
+        self.conversation.set_listening(
+            state in (MicState.ONCE, MicState.PREPARING, MicState.DICTATING)
+        )
+        if state is not MicState.DICTATING:
+            self.dictation.finish()
         if self._request is None:
             self._show_idle_state()
 
@@ -382,6 +401,7 @@ class MainWindow(QMainWindow):
 
     def _press_mic(self) -> None:
         self._teach_next = False
+        self.dictation.cancel()
         self.voice.press_mic()
 
     def _teach(self) -> None:
@@ -403,6 +423,7 @@ class MainWindow(QMainWindow):
     def _stop(self) -> None:
         self.voice.interrupt()
         self.voice.cancel_lesson()
+        self._stop_dictation()
         if self._request is not None:
             self.bridge.stop()
 
@@ -411,6 +432,45 @@ class MainWindow(QMainWindow):
             self.gallery.step_back()
         else:
             self._stop()
+
+    # Dictation
+
+    def _on_dictation(self, start: Start) -> None:
+        self.voice.interrupt()
+        if not start.typed:
+            self.conversation.show_spoken(start.said)
+        self.ring.set_compact(True)
+        self._typing_into = ""
+        self.voice.chime()  # A.R.C. is often behind the app that gets the words.
+        self.dictation.begin(start)
+
+    def _on_typing_into(self, app: str) -> None:
+        self._typing_into = app or "my message box"
+        if self._request is None:
+            self._show_idle_state()
+        if not self._explained_typing and self.voice.mic is MicState.DICTATING:
+            self._explained_typing = True
+            self.background.alert(
+                f"Typing what you say into {self._typing_into}. Say “Arc, stop” when you're done."
+            )
+
+    def _put_in_box(self, text: str) -> None:
+        self._show_chat()
+        self.conversation.insert_words(text)
+
+    def _stop_dictation(self) -> None:
+        self.dictation.cancel()
+        self.voice.stop_dictation()
+
+    def _on_dictation_ended(self, problem: str) -> None:
+        behind = self.background.active or not self.isActiveWindow()
+        if problem:
+            self._show_chat()
+            self.conversation.show_error(problem)
+            if behind:
+                self.background.alert(problem)
+        elif behind and not self._quitting:
+            self.voice.chime()
 
     # Game clips
 
@@ -459,12 +519,14 @@ class MainWindow(QMainWindow):
             if self.background.active:
                 self.background.notify(event.detail)
         # Never talks over a reply. The text is there either way.
-        if self.settings.speak_replies != "never" and not self._speaking and not self._request:
+        if self.settings.speak_replies != "never" and not self._speaking and not self._request \
+                and self.voice.mic is not MicState.DICTATING:
             self.voice.play_line(line)
 
     # Reminders
 
     def _check_reminders(self) -> None:
+        self.dictation.typist.notice()
         for reminder in self.reminders.take_due():
             late = time.time() - reminder.due > LATE
             text = reminder.late_announcement() if late else reminder.announcement()
@@ -485,7 +547,9 @@ class MainWindow(QMainWindow):
         """Say what is due aloud, but not over a reply or while the user is talking."""
         busy = (
             self._request is not None or self._speaking or self.voice.playing
-            or self.voice.mic in (MicState.ONCE, MicState.PREPARING, MicState.LEARNING)
+            or self.voice.mic in (
+                MicState.ONCE, MicState.PREPARING, MicState.LEARNING, MicState.DICTATING
+            )
         )
         if busy or not self._unspoken:
             return
@@ -611,6 +675,15 @@ class MainWindow(QMainWindow):
         if is_gallery_request(text):
             self.conversation.end_reply()
             self._open_gallery()
+            return
+        self._stop_dictation()
+        if start := find_dictation(text, typed=True):
+            self.conversation.end_reply()
+            if start.words:  # Everything is here already, so there is nothing to listen for.
+                self.dictation.begin(start)
+                self.dictation.finish()
+            else:
+                self.voice.dictate(start)
             return
         self._show_chat()  # with the reply, and anything that has to be confirmed
         self._leaving = False
@@ -811,6 +884,7 @@ class MainWindow(QMainWindow):
         self._linger.stop()
         self.gallery.close_gallery()
         self.playtime.stop()
+        self.dictation.shutdown()
         self.voice.shutdown()
         self.bridge.shutdown()
         super().closeEvent(event)

@@ -290,6 +290,12 @@ class ConversationPanel(QWidget):
     def show_spoken(self, text: str) -> None:
         self._add(Message("user", text))
 
+    def insert_words(self, text: str) -> None:
+        """Put dictated words at the cursor of the message box, without sending them."""
+        cursor = self.box.textCursor()
+        before = self.box.toPlainText()[:cursor.selectionStart()]
+        cursor.insertText(f" {text}" if before and not before[-1].isspace() else text)
+
     def show_error(self, text: str) -> None:
         self._add(Message("error", text))
 

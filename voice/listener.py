@@ -14,6 +14,9 @@ from typing import Protocol
 import numpy as np
 
 from voice.audio import MIC_BLOCK, MIC_RATE, AudioError, Microphone, spectrum
+from voice.dictation import (
+    Start, ends_like_stop, find_dictation, is_lone_arc, is_stop, split_stop,
+)
 from voice.taught import Lesson, TaughtArc
 from voice.trigger import find_command, find_taught
 
@@ -22,6 +25,8 @@ log = logging.getLogger(__name__)
 NO_SPEECH_SECONDS = 8.0  # how long the mic button waits for speech
 LESSON_SECONDS = 20.0  # how long a lesson waits for the next "Arc"
 AFTER_TRIGGER_SECONDS = 8.0  # how long a lone "Arc" waits for the command
+
+DICTATION_SECONDS = 15.0  # how long a dictation waits for more words
 
 
 class SpeechDetector(Protocol):
@@ -43,6 +48,7 @@ class Mode(Enum):
     ONCE = "once"  # after the mic button: one command, then off
     ALWAYS = "always"  # until it is switched off
     LEARN = "learn"  # collects how the user says "Arc"
+    DICTATE = "dictate"  # everything is text to type, until "Arc, stop"
 
 
 @dataclass
@@ -56,6 +62,9 @@ class ListenerEvents:
     ignored: Callable[[str], None]  # speech that did not start with "Arc"
     stopped: Callable[[str], None]  # listening ended, with an error or ""
     taken: Callable[[int, str], None]  # good takes of a lesson, and what was wrong with this one
+    # "Arc, type this" was heard. Returns whether to go along with it.
+    dictate: Callable[[Start], bool] = lambda start: True
+    dictated: Callable[[str], None] = lambda text: None  # words to type
 
 
 class Listener:
@@ -106,6 +115,8 @@ class Listener:
             microphone.start()
             if mode is Mode.LEARN:
                 self._learn(stop, blocks, microphone)
+            elif mode is Mode.DICTATE:
+                self._dictate(stop, blocks, microphone)
             else:
                 self._listen(mode, stop, blocks, microphone)
         except AudioError as exc:
@@ -183,6 +194,11 @@ class Listener:
                     continue
                 if command:
                     triggered_until = 0.0
+                    start = find_dictation(command)
+                    if start and self._events.dictate(start):
+                        # The microphone stays on, so the first words aren't missed.
+                        self._dictate(stop, blocks, microphone)
+                        return
                     self._events.command(command)
                     if mode is Mode.ONCE:
                         return
@@ -200,4 +216,34 @@ class Listener:
                 if triggered_until:
                     triggered_until = max(triggered_until, time.monotonic() + 3)
             elif mode is Mode.ONCE and time.monotonic() > deadline:
+                return
+
+    def _dictate(self, stop, blocks, microphone) -> None:
+        held = ""  # a lone "Arc", until it is clear whether "stop" follows
+        deadline = time.monotonic() + DICTATION_SECONDS
+        for utterances, speaking in self._hear(stop, blocks, microphone):
+            for samples in utterances:
+                text = self._recognizer.transcribe(samples).strip()
+                if stop.is_set():
+                    return
+                if not text:
+                    continue
+                if held and is_stop(text):
+                    return
+                if is_lone_arc(text):
+                    held = f"{held} {text}".strip()
+                    continue
+                words, ended = split_stop(text)
+                if not ended and self.taught and ends_like_stop(text) and find_taught(
+                    text, samples, self.taught, self._recognizer.transcribe, expected=True
+                ) is not None:
+                    return
+                if words:
+                    self._events.dictated(f"{held} {words}".strip())
+                    held = ""
+                if ended:
+                    return
+            if utterances or speaking:
+                deadline = time.monotonic() + DICTATION_SECONDS
+            elif time.monotonic() > deadline:
                 return
