@@ -306,11 +306,11 @@ def test_real_media_list():
 
     def wait_until(playing):
         deadline = time.monotonic() + 15
-        found = music.media_sessions()
-        while [s.playing for s in found] != [playing]:
-            assert time.monotonic() < deadline, found
+        while True:
             found = music.media_sessions()
-        return found[0]
+            if [s.playing for s in found] == [playing]:
+                return found[0]
+            assert time.monotonic() < deadline, found
 
     try:
         line = process.stdout.readline()
