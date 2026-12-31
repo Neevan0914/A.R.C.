@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+import logging
 import sys
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor, QFont, QPalette
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QMessageBox
 
 from computer.toolset import build_tools
 from config.settings import SettingsStore, app_data_dir
@@ -32,10 +33,23 @@ def create_app(argv: list[str]) -> QApplication:
 
 def main() -> int:
     setup_logging(app_data_dir())
+    log = logging.getLogger("arc")
     app = create_app(sys.argv)
-    window = MainWindow(SettingsStore(), build_tools())
+    try:
+        window = MainWindow(SettingsStore(), build_tools())
+    except Exception:
+        # Started with a double-click there is no console, so say it in a window.
+        log.exception("A.R.C. could not start")
+        QMessageBox.critical(
+            None, "A.R.C.",
+            f"A.R.C. could not start. Details are in {app_data_dir() / 'arc.log'}.",
+        )
+        return 1
     window.show()
-    return app.exec()
+    log.info("A.R.C. started")
+    code = app.exec()
+    log.info("A.R.C. closed")
+    return code
 
 
 if __name__ == "__main__":

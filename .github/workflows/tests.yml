@@ -30,3 +30,18 @@ jobs:
       - name: Run tests
         working-directory: ${{ runner.temp }}/arc
         run: python -m pytest -q
+      # Does what a double-click does on a new computer: set up, then start.
+      - name: Start the app with the launcher
+        working-directory: ${{ runner.temp }}/arc
+        env:
+          ARC_DATA_DIR: ${{ runner.temp }}/arc-data
+        run: |
+          cmd /c '"Start ARC.bat" < NUL'
+          if ($LASTEXITCODE -ne 0) { throw "The launcher failed" }
+          Start-Sleep 15
+          $running = @(Get-Process pythonw -ErrorAction SilentlyContinue)
+          $windows = @($running | Where-Object MainWindowTitle -eq "A.R.C.")
+          $running | Format-Table Id, MainWindowTitle
+          Get-Content "$env:ARC_DATA_DIR/arc.log"
+          $running | Stop-Process -Force
+          if ($windows.Count -ne 1) { throw "The A.R.C. window did not stay open" }
