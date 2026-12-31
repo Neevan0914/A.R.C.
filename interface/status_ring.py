@@ -5,7 +5,15 @@ from __future__ import annotations
 import math
 from enum import Enum
 
-from PySide6.QtCore import QElapsedTimer, QPointF, QRectF, Qt, QTimer
+from PySide6.QtCore import (
+    QEasingCurve,
+    QElapsedTimer,
+    QPointF,
+    QRectF,
+    Qt,
+    QTimer,
+    QVariantAnimation,
+)
 from PySide6.QtGui import QColor, QPainter, QPen
 from PySide6.QtWidgets import QWidget
 
@@ -43,7 +51,11 @@ _LOOK = {
 class StatusRing(QWidget):
     def __init__(self) -> None:
         super().__init__()
-        self.set_compact(False)
+        self.setFixedSize(120, 120)
+        self._resize = QVariantAnimation(self)
+        self._resize.setDuration(250)
+        self._resize.setEasingCurve(QEasingCurve.Type.OutCubic)
+        self._resize.valueChanged.connect(lambda size: self.setFixedSize(size, size))
         self._state = AIState.CONNECTING
         self._angle = 0.0
         self._speed = 0.0
@@ -69,7 +81,11 @@ class StatusRing(QWidget):
     def set_compact(self, compact: bool) -> None:
         """Shrink once a conversation starts, to leave more room for it."""
         size = 92 if compact else 120
-        self.setFixedSize(size, size)
+        if size != (self._resize.endValue() or 120):
+            self._resize.stop()
+            self._resize.setStartValue(self.width())
+            self._resize.setEndValue(size)
+            self._resize.start()
 
     def pulse(self) -> None:
         """Called for each piece of text that arrives from the model."""

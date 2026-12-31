@@ -12,8 +12,10 @@ from PySide6.QtWidgets import QApplication, QMessageBox
 from computer.toolset import build_tools
 from config.settings import SettingsStore, app_data_dir
 from interface import theme
+from interface.icon import app_icon, set_taskbar_identity
 from interface.main_window import MainWindow
 from utils.logs import setup_logging
+from utils.single_instance import SingleInstance
 
 
 def create_app(argv: list[str]) -> QApplication:
@@ -28,13 +30,19 @@ def create_app(argv: list[str]) -> QApplication:
     palette.setColor(QPalette.ColorRole.Link, QColor(theme.CYAN))
     app.setPalette(palette)
     app.setStyleSheet(theme.STYLESHEET)
+    app.setWindowIcon(app_icon())
     return app
 
 
 def main() -> int:
     setup_logging(app_data_dir())
     log = logging.getLogger("arc")
+    set_taskbar_identity()
     app = create_app(sys.argv)
+    instance = SingleInstance(app_data_dir())
+    if not instance.is_first():
+        log.info("A.R.C. is already running, so that window was shown")
+        return 0
     try:
         window = MainWindow(SettingsStore(), build_tools())
     except Exception:
@@ -45,6 +53,7 @@ def main() -> int:
             f"A.R.C. could not start. Details are in {app_data_dir() / 'arc.log'}.",
         )
         return 1
+    instance.show_requested.connect(window.come_to_front)
     window.show()
     log.info("A.R.C. started")
     code = app.exec()

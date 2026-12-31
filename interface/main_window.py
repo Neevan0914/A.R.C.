@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 import re
 
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import QSettings, Qt, QTimer
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QFrame,
@@ -72,6 +72,12 @@ class MainWindow(QMainWindow):
         self.setWindowTitle("A.R.C.")
         self.setMinimumSize(860, 600)
         self.resize(1180, 760)
+        # Next to the settings file, so everything of A.R.C. is in one folder.
+        self._layout = QSettings(
+            str(store.path.with_name("window.ini")), QSettings.Format.IniFormat
+        )
+        if geometry := self._layout.value("geometry"):
+            self.restoreGeometry(geometry)  # Qt keeps it on a screen that exists.
         self._build()
         self._connect()
 
@@ -408,7 +414,14 @@ class MainWindow(QMainWindow):
         self.bridge.apply_settings(settings)
         self._apply_voice_settings()
 
+    def come_to_front(self) -> None:
+        self.setWindowState(self.windowState() & ~Qt.WindowState.WindowMinimized)
+        self.show()
+        self.raise_()
+        self.activateWindow()
+
     def closeEvent(self, event) -> None:
+        self._layout.setValue("geometry", self.saveGeometry())
         self._check_timer.stop()
         self.voice.shutdown()
         self.bridge.shutdown()

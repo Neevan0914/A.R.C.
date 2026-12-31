@@ -38,46 +38,9 @@ In Settings you can have it always listen for "Arc" (off by default), and choose
 
 Your speech is processed on your computer and is never sent anywhere or saved. The speech models use the processor, so the graphics card stays free for the AI model. They take about 1 GB of memory once you first use voice. Sensitive actions always need clicks to confirm, never just your voice.
 
-## What comes next
+## Install
 
-Polish, more testing, and a full install guide.
-
-## Set up on Windows 11
-
-You need [Python 3.11 or newer](https://www.python.org/downloads/) and [Ollama](https://ollama.com/download).
-
-1. Download the model (a few GB). Skip this if you already have it.
-
-   ```powershell
-   ollama pull qwen3.5:4b
-   ```
-
-2. Get the code. Paste this into PowerShell:
-
-   ```powershell
-   cd $HOME
-   curl.exe -fL -o arc.zip https://github.com/Neevan0914/A.R.C./archive/refs/heads/main.zip
-   Expand-Archive arc.zip -DestinationPath .
-   Rename-Item "A.R.C.-main" ARC
-   ```
-
-   Use `curl.exe` and not `Invoke-WebRequest`, which drops the dot at the end of the repository name.
-
-3. Open the `ARC` folder in your user folder and double-click **Start ARC**. The first start installs what A.R.C. needs, which can take a few minutes.
-
-The first reply is slower because Ollama has to load the model.
-
-## If something goes wrong
-
-| What you see | What to do |
-|---|---|
-| `No module named 'PySide6'` | Start A.R.C. with **Start ARC**, not with `py main.py`. |
-| "Can't reach Ollama" | Start the Ollama app. A.R.C. reconnects by itself within 10 seconds. |
-| "The model … is not installed" | Pick an installed model in Settings, or run the `ollama pull` command shown. |
-| "The microphone could not be opened" | Connect a microphone, and allow desktop apps to use it in Windows Settings > Privacy & security > Microphone. |
-| Replies are slow, or Ollama runs out of memory | Lower "Conversation memory" in Settings, and turn off "Think before answering". |
-
-Settings and the log file are in `%APPDATA%\ARC`. The log never contains your conversations. The speech models are in `%LOCALAPPDATA%\ARC\models`.
+You need Windows 11, [Python 3.11 or newer](https://www.python.org/downloads/) and [Ollama](https://ollama.com/download). Follow the **[install guide](docs/INSTALL.md)**, which also covers updating, uninstalling and fixing problems.
 
 ## How the code is organized
 

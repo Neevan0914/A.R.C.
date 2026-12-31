@@ -206,3 +206,32 @@ def test_new_message_waits_for_a_slow_stop(app, window, ollama, monkeypatch):
     send(window, "hello")
     wait_for(app, lambda: window.ring.state is AIState.READY)
     assert [m["content"] for m in ollama.requests[-1]["messages"][1:]] == ["hello"]
+
+
+def test_window_size_is_remembered(app, window, tools, voice):
+    from interface.main_window import MainWindow
+
+    # Only the height: the test screen is narrower than the window's minimum width.
+    window.resize(window.width(), 650)
+    window.close()
+    again = MainWindow(window._store, tools, voice)
+    assert again.height() == 650
+    again.close()
+
+
+def test_second_start_shows_the_first_window(app, tmp_path):
+    from utils.single_instance import SingleInstance
+
+    first, second, shown_again = SingleInstance(tmp_path), SingleInstance(tmp_path), []
+    first.show_requested.connect(lambda: shown_again.append(True))
+    assert first.is_first()
+    assert not second.is_first()
+    wait_for(app, lambda: shown_again)
+
+
+def test_icon_is_drawn_at_every_size(app):
+    from interface.icon import app_icon
+
+    for size in (16, 32, 256):
+        image = app_icon().pixmap(size, size).toImage()
+        assert image.pixelColor(size // 2, size // 2).name() == "#3fd0ee"

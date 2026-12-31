@@ -39,6 +39,9 @@ jobs:
           cmd /c '"Start ARC.bat" < NUL'
           if ($LASTEXITCODE -ne 0) { throw "The launcher failed" }
           Start-Sleep 15
+          # A second double-click must show the first window, not open another.
+          cmd /c '"Start ARC.bat" < NUL'
+          Start-Sleep 6
           $running = @(Get-Process pythonw -ErrorAction SilentlyContinue)
           $windows = @($running | Where-Object MainWindowTitle -eq "A.R.C.")
           $running | Format-Table Id, MainWindowTitle
