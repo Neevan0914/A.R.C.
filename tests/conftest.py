@@ -352,11 +352,12 @@ def voice(fake_voice, tmp_path):
     from interface.voice_controller import VoiceController
     from voice.engines import Engines
     from voice.model_store import ModelStore
+    from voice.taught import TaughtStore
 
     store = ModelStore(tmp_path / "models", fake_voice.missing)
     return VoiceController(
         store, lambda _: Engines(fake_voice, fake_voice, fake_voice),
-        fake_voice.microphone, fake_voice.player,
+        fake_voice.microphone, fake_voice.player, TaughtStore(tmp_path / "my-arc.npz"),
     )
 
 

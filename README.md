@@ -11,6 +11,7 @@
 - Live CPU, memory and battery readings.
 - Computer control, by asking in your own words (see below).
 - Voice: talk to A.R.C., and it answers aloud (see below).
+- Learning how you say "Arc", for when it is often misheard (see below).
 - Game clips: say "Arc, clip that" to keep the last seconds of a game (see below).
 - Game mode: say "Arc, game time" to clear the way and start your game (see below).
 - Routines: make your own commands, such as "Arc, homework mode" (see below).
@@ -41,7 +42,13 @@
 
 In Settings you can have it always listen for "Arc" (off by default), and choose when replies are spoken. While always listening, you can also say "Arc, stop". With loud speakers, interrupting by voice works better with headphones.
 
-Your speech is processed on your computer and is never sent anywhere or saved. The speech models use the processor, so the graphics card stays free for the AI model. They take about 1 GB of memory once you first use voice. Sensitive actions always need clicks to confirm, never just your voice.
+### If it often misses "Arc"
+
+Open Settings and press **Teach A.R.C. my "Arc"**, then say "Arc" five times with a pause after each. A take that sounds different from the others doesn't count, so you say it once more. From then on, A.R.C. also compares the sound of what you say with your own "Arc", instead of only going by how it was written down.
+
+Words that sound close to your "Arc" could then set it off a little more often. While always listening, a sound that is close only counts on its own, or when a request such as "open Spotify" follows. **Forget it** goes back to how it was. This doesn't change the small listener for "Arc, clip that" when A.R.C. is closed.
+
+Your speech is processed on your computer and is never sent anywhere or saved. If you teach it your "Arc", only the pattern of the sound is kept, in `my-arc.npz` next to your settings, not a recording. The speech models use the processor, so the graphics card stays free for the AI model. They take about 1 GB of memory once you first use voice. Sensitive actions always need clicks to confirm, never just your voice.
 
 ## Game mode
 

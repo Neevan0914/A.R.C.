@@ -37,6 +37,7 @@ from interface.icon import app_icon
 from interface.settings_panel import SettingsPanel
 from interface.status_ring import AIState, StatusRing
 from interface.system_panel import SystemPanel
+from interface.teach_card import TeachCard
 from interface.voice_controller import MicState, VoiceController
 from interface.voice_setup_card import VoiceSetupCard
 from voice import clip_lines
@@ -90,6 +91,7 @@ class MainWindow(QMainWindow):
         self._by_voice = False  # whether the message being sent was spoken
         self._speak_reply = False
         self._speaking = False
+        self._teach_next = False  # after the speech models are downloaded
         self._installed: list[str] = []
         self._model: str | None = None  # the installed model in use
         self._request: int | None = None  # the reply being generated
@@ -148,6 +150,7 @@ class MainWindow(QMainWindow):
         self.banner.hide()
         self.confirm_card = ConfirmCard()
         self.voice_card = VoiceSetupCard()
+        self.teach_card = TeachCard()
         self.conversation = ConversationPanel()
 
         center = QWidget()
@@ -160,6 +163,7 @@ class MainWindow(QMainWindow):
         column.addWidget(self.banner)
         column.addWidget(self.confirm_card)
         column.addWidget(self.voice_card)
+        column.addWidget(self.teach_card)
         column.addWidget(self.conversation, 1)
 
         self.system = SystemPanel(SystemMonitor())
@@ -202,7 +206,7 @@ class MainWindow(QMainWindow):
         self.conversation.message_sent.connect(self._ask)
         self.conversation.stop_requested.connect(self._stop)
         QShortcut(QKeySequence("Escape"), self, self._stop)
-        self.conversation.mic_pressed.connect(self.voice.press_mic)
+        self.conversation.mic_pressed.connect(self._press_mic)
         self.voice.mic_changed.connect(self._on_mic)
         self.voice.levels.connect(self.ring.set_levels)
         self.voice.triggered.connect(lambda: self.state_label.setText("Yes?"))
@@ -214,6 +218,12 @@ class MainWindow(QMainWindow):
         self.voice.download_progress.connect(self.voice_card.set_progress)
         self.voice.download_finished.connect(self._on_download_finished)
         self.voice_card.download_requested.connect(self.voice.download)
+        self.settings_panel.teach_requested.connect(self._teach)
+        self.settings_panel.forget_requested.connect(self._forget_voice)
+        self.teach_card.again.connect(self._teach)
+        self.teach_card.cancelled.connect(self.voice.cancel_lesson)
+        self.voice.lesson_progress.connect(self.teach_card.set_progress)
+        self.voice.lesson_finished.connect(self._on_lesson_finished)
         self.voice_card.cancelled.connect(self.voice.cancel_download)
         self.background.clip_requested.connect(self._save_clip)
         self.background.open_requested.connect(self.come_to_front)
@@ -239,8 +249,10 @@ class MainWindow(QMainWindow):
         """The state when no reply is being generated."""
         if self._speaking:
             self._set_state(AIState.SPEAKING)
-        elif self.voice.mic is MicState.ONCE:
+        elif self.voice.mic in (MicState.ONCE, MicState.LEARNING):
             self._set_state(AIState.LISTENING)
+            if self.voice.mic is MicState.LEARNING:
+                self.state_label.setText("Listening")
         else:
             self._set_state(AIState.READY if self._model else AIState.OFFLINE)
 
@@ -255,6 +267,10 @@ class MainWindow(QMainWindow):
 
     def _on_mic(self, state: MicState) -> None:
         self.mic_label.setText(state.value)
+        if state is MicState.LEARNING:
+            self.teach_card.start()
+        else:
+            self.teach_card.stop()
         self.conversation.set_listening(state in (MicState.ONCE, MicState.PREPARING))
         if self._request is None:
             self._show_idle_state()
@@ -291,13 +307,37 @@ class MainWindow(QMainWindow):
 
     def _on_download_finished(self, complete: bool) -> None:
         self.voice_card.finish()
+        teach, self._teach_next = self._teach_next, False
         if complete:
             self._apply_voice_settings()
-            if not self.settings.always_listen and not self.background.active:
+            if teach and not self.background.active:
+                self.voice.teach()
+            elif not self.settings.always_listen and not self.background.active:
                 self.voice.press_mic()
+
+    def _press_mic(self) -> None:
+        self._teach_next = False
+        self.voice.press_mic()
+
+    def _teach(self) -> None:
+        self._teach_next = True  # in case the speech models have to be downloaded first
+        self.voice.teach()
+
+    def _on_lesson_finished(self, error: str) -> None:
+        self.teach_card.finish(error)
+        self.settings_panel.set_taught(self.voice.is_taught)
+
+    def _forget_voice(self) -> None:
+        try:
+            self.voice.forget()
+        except OSError as exc:
+            log.error("Could not delete how the user says Arc: %s", exc)
+            self.settings_panel.show_error(f"Could not forget it: {exc.strerror}")
+        self.settings_panel.set_taught(self.voice.is_taught)
 
     def _stop(self) -> None:
         self.voice.interrupt()
+        self.voice.cancel_lesson()
         if self._request is not None:
             self.bridge.stop()
 
@@ -509,6 +549,7 @@ class MainWindow(QMainWindow):
         if self.settings_panel.is_open:
             self.settings_panel.close_panel()
         else:
+            self.settings_panel.set_taught(self.voice.is_taught)
             self.settings_panel.open_panel(self.settings)
             self.bridge.list_game_choices()
 
