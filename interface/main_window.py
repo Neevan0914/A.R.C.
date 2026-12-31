@@ -29,10 +29,11 @@ from config.settings import Routine, Settings, SettingsStore
 from core import tone
 from core.assistant import pick_model
 from core.game_mode import GameMode
+from core.memories import Memories
 from core.ollama_client import ChatChunk
 from core.reminders import LATE, TIMER, Reminder, Reminders
 from core.routines import Routines
-from core.tools import ConfirmRequest, Tool, ToolEvent, ToolStatus
+from core.tools import ConfirmRequest, Tool, ToolError, ToolEvent, ToolStatus
 from interface.bridge import AssistantBridge
 from interface.confirm_card import ConfirmCard
 from interface.conversation_panel import ConversationPanel
@@ -84,6 +85,7 @@ class MainWindow(QMainWindow):
         background: Background | None = None,
         game: GameMode | None = None, routines: Routines | None = None,
         reminders: Reminders | None = None, weather: Weather | None = None,
+        memories: Memories | None = None,
     ) -> None:
         super().__init__()
         self._store = store
@@ -94,9 +96,11 @@ class MainWindow(QMainWindow):
             game.library, game.closer, MusicPlayer(game.library, game.desktop)
         )
         self.reminders = reminders or Reminders(store.path.with_name("reminders.json"))
+        self.memories = memories or Memories(store.path.with_name("memories.json"))
         self._unspoken: list[tuple[Reminder, str]] = []  # due, but not said aloud yet
         self.bridge = AssistantBridge(
-            self.settings, tools, game, routines, self.reminders, weather or Weather()
+            self.settings, tools, game, routines, self.reminders, weather or Weather(),
+            self.memories,
         )
         self.voice = voice or VoiceController()
         self.background = background or Background(app_icon())
@@ -249,6 +253,7 @@ class MainWindow(QMainWindow):
         self.teach_card.cancelled.connect(self.voice.cancel_lesson)
         self.voice.lesson_progress.connect(self.teach_card.set_progress)
         self.voice.lesson_finished.connect(self._on_lesson_finished)
+        self.settings_panel.memories_deleted.connect(self._delete_memories)
         self.voice_card.cancelled.connect(self.voice.cancel_download)
         self.reminder_panel.cancelled.connect(self._cancel_reminder)
         self.background.clip_requested.connect(self._save_clip)
@@ -561,6 +566,8 @@ class MainWindow(QMainWindow):
         if request != self._request:
             return
         self._answered = True
+        if event.status is ToolStatus.DONE and self.settings_panel.is_open:
+            self.settings_panel.set_memories(self.memories.all())
         if event.status is ToolStatus.CONFIRMING:
             return  # The card appears with the first question.
         if self.confirm_card.isVisible():
@@ -636,6 +643,7 @@ class MainWindow(QMainWindow):
             self.settings_panel.close_panel()
         else:
             self.settings_panel.set_taught(self.voice.is_taught)
+            self.settings_panel.set_memories(self.memories.all())
             self.settings_panel.open_panel(self.settings)
             self.bridge.list_game_choices()
 
@@ -663,6 +671,15 @@ class MainWindow(QMainWindow):
             self.settings_panel.editor.show_error(problem)
         else:
             self.settings_panel.routines_saved(routines)
+
+    def _delete_memories(self, ids: list[int]) -> None:
+        problem = ""
+        try:
+            self.memories.remove(ids)
+        except ToolError as exc:
+            problem = str(exc)
+        self.settings_panel.set_memories(self.memories.all())
+        self.settings_panel.memory_page.show_error(problem)
 
     def come_to_front(self) -> None:
         if self.background.active:

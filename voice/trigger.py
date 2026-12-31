@@ -41,7 +41,9 @@ _ACTION = re.compile(
     r"(?:please\s+|can you\s+|could you\s+)?"
     r"(?:open|close|clip|click|game|play|pause|resume|turn|search|find|look up|mute|unmute|skip|snap|minimi[sz]e"
     r"|maximi[sz]e|restore|show|switch|set|stop|start|launch|go to|bring|move|next|previous|tell me"
-    r"|volume|remind|reminder|timer|snooze|cancel|wake me|list my)(?:s|ed|ped)?\b"
+    r"|volume|remind|reminder|timer|snooze|cancel|wake me|list my"
+    r"|remember|memori[sz]e|keep in mind|don['’]?t (?:let me )?forget|forget (?!it\b|about it\b|that$))"
+    r"(?:s|ed|ped)?\b"
     # A timer, such as "ten minute timer", and "what reminders do I have?"
     r"|(?:an? )?[\w-]+ (?:second|minute|hour) (?:[\w'’-]+ )?timer\b"
     r"|(?:what|which) (?:reminders|timers|alarms)\b"
@@ -50,6 +52,7 @@ _ACTION = re.compile(
 )
 _QUESTION = re.compile(
     r"(?:what|who|how|when|where|why)(?:['’]s|\s+(?:is|are|time|much|many|long|do))\b"
+    r"|do you remember\b"
     r"|(?:good )?morning[.!]*$|(?:brief me|(?:(?:my|the) )?(?:daily |morning )?briefing)\b", re.I,
 )
 

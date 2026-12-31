@@ -79,6 +79,7 @@ QSlider::handle:horizontal {{
 }}
 QSlider::handle:horizontal:hover {{ border-color: {CYAN}; }}
 QSlider::handle:horizontal:focus {{ background: {CYAN}; border-color: {TEXT}; }}
+#memoryRow {{ background: {BACKGROUND}; border: 1px solid {BORDER}; border-radius: 8px; }}
 #countdown {{ color: {CYAN}; font-size: 13px; }}
 QPushButton#cancelReminder {{
     padding: 0; border: none; background: transparent; color: {MUTED}; font-size: 16px;

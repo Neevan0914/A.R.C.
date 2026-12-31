@@ -6,7 +6,7 @@
 
 ## What works today
 
-- Typed conversations with a local AI model, streamed as they are written. A.R.C. remembers the conversation until you start a new chat or close the app.
+- Typed conversations with a local AI model, streamed as they are written. The conversation lasts until you start a new chat or close the app.
 - A Stop button that makes the model stop generating straight away.
 - Live CPU, memory and battery readings.
 - Computer control, by asking in your own words (see below).
@@ -16,6 +16,7 @@
 - Game mode: say "Arc, game time" to clear the way and start your game (see below).
 - Routines: make your own commands, such as "Arc, homework mode" (see below).
 - Reminders and timers: say "Arc, remind me in 20 minutes to eat" (see below).
+- Long-term memory: say "Arc, remember my locker code is upstairs", and it still knows next week (see below).
 - Daily briefing: say "Arc, good morning" (see below).
 - Performance check: ask "Arc, why is my game lagging?" (see below).
 - A sarcasm slider, from perfect butler to merciless (see below).
@@ -33,6 +34,7 @@
 | Managing windows | "Snap Chrome to the left" |
 | Controlling media and volume | "Pause the music" |
 | Reminders, timers and alarms | "Remind me in 20 minutes to eat" |
+| Remembering something for you | "Remember my locker code is upstairs" |
 | Your daily briefing | "Good morning" |
 | Checking CPU, memory and battery | "How's my battery?" |
 | Finding out what slows things down | "Why is my game lagging?" |
@@ -118,6 +120,26 @@ When one is due, A.R.C. plays a chime and says it aloud. If you are in another w
 
 Reminders are saved in `reminders.json` next to your settings. They happen once: "every day" isn't possible yet. These phrases work without the AI model, and it can set reminders too when you say it differently.
 
+## What it remembers
+
+Say or type any of these:
+
+- "Arc, remember my locker code is upstairs", or "keep in mind that I hate mornings"
+- "Arc, where's my locker code?", the next day or months later
+- "Arc, what do you remember?"
+- "Arc, forget my locker code", or "forget that" right after saving something
+- "Arc, forget everything", which asks for three confirmations
+
+To see and delete everything, open Settings and press **See and delete** under **What A.R.C. remembers**. It holds up to 200 things.
+
+A.R.C. only saves what you ask it to. It never picks things up from a conversation by itself, and the AI can't add, change or delete anything. A new code, password, birthday, address or favorite takes the place of the old one, and A.R.C. says so. When you say "tomorrow", it adds the date, so it still makes sense later.
+
+**Remember or remind?** "Remember" keeps a fact, "remind me" speaks up at a time. "Remember to eat at 5" is something to do, so it becomes a reminder. A fact such as "remember my exam is tomorrow at 9" is saved, but A.R.C. won't bring it up by itself.
+
+Saving, listing and forgetting work without the AI. Answering a question about it takes the AI, which gets the things you mentioned and then the newest ones, as many as fit in about 500 tokens. It is a small model and can draw the wrong conclusion, so never rely on it for something like an allergy.
+
+It is all in `memories.json` next to your settings, and only sent to your own Ollama. The file isn't encrypted, so leave out important passwords.
+
 ## Good morning
 
 Say or type "Arc, good morning", or "Arc, brief me". A.R.C. tells you:
@@ -169,7 +191,7 @@ You need Windows 11, [Python 3.11 or newer](https://www.python.org/downloads/) a
 | Folder | Purpose |
 |---|---|
 | `main.py` | Starts the app |
-| `core/` | The AI brain: Ollama client, conversation memory, tool checks and confirmations, routines, reminders |
+| `core/` | The AI brain: Ollama client, conversation memory, tool checks and confirmations, routines, reminders, long-term memory |
 | `computer/` | The actions: apps, files, websites, windows, media, games, game clips, music, system information, performance |
 | `voice/` | Listening, the "Arc" trigger, speech recognition and speech, and the small listener for games |
 | `interface/` | The PySide6 window |

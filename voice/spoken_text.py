@@ -12,6 +12,7 @@ MIN_LENGTH = 12
 
 def clean(text: str) -> str:
     """Remove Markdown marks and symbols that should not be read aloud."""
+    text = re.sub(r"\\([\\`*_~<\[])", r"\1", text)  # shown as they are, not as Markdown
     text = re.sub(r"!?\[([^\]]*)\]\([^)]*\)", r"\1", text)
     text = re.sub(r"https?://(?:www\.)?([^\s/]+)\S*", r"\1", text)
     text = re.sub(r"^\s*(?:#{1,6}|>|[-*+]|\d+\.)\s+", "", text, flags=re.MULTILINE)

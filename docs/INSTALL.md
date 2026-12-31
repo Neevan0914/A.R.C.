@@ -57,7 +57,7 @@ To have A.R.C. listen all the time, turn on **Always listen for "Arc"** in Setti
 
 ## Updating
 
-Close A.R.C., then paste this into PowerShell. Your settings and speech models are kept.
+Close A.R.C., then paste this into PowerShell. Your settings, speech models and what A.R.C. remembers are kept.
 
 ```powershell
 cd $HOME
@@ -74,7 +74,7 @@ If the new version needs anything else, **Start ARC** installs it the next time 
 Close A.R.C. and delete these folders. Paste each address into File Explorer's address bar to find it.
 
 - `%USERPROFILE%\ARC`: the app
-- `%APPDATA%\ARC`: your settings and the log
+- `%APPDATA%\ARC`: your settings, reminders, what A.R.C. remembers, and the log
 - `%LOCALAPPDATA%\ARC`: the speech models
 
 To remove the AI model too, run `ollama rm qwen3.5:4b`.

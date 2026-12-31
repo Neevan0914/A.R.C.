@@ -18,7 +18,9 @@ from PySide6.QtWidgets import (
 )
 
 from config.settings import CONTEXT_SIZES, MAX_ROUTINES, Routine, Settings, normalize_host
+from core.memories import Memory
 from interface.app_checks import AppChecks
+from interface.memory_page import MemoryPage
 from interface.routine_editor import RoutineEditor, app_picker, hint
 from interface.sarcasm_slider import SarcasmSlider
 
@@ -28,6 +30,7 @@ PANEL_WIDTH = 320
 class SettingsPanel(QFrame):
     saved = Signal(object)  # Settings
     routines_changed = Signal(list)  # saved at once, apart from the other settings
+    memories_deleted = Signal(list)  # their ids; this happens at once too
     teach_requested = Signal()
     forget_requested = Signal()
 
@@ -96,9 +99,18 @@ class SettingsPanel(QFrame):
         )
         form.addSpacing(12)
         form.addWidget(self.sarcasm)
+        form.addSpacing(16)
+        form.addWidget(QLabel("What A.R.C. remembers"))
+        form.addWidget(hint(
+            "Say or type “Arc, remember my bike is in the garage”. It still knows next week."
+        ))
+        self.memory_button = QPushButton()
+        self.memory_button.clicked.connect(self._show_memories)
+        form.addWidget(self.memory_button)
         self._field(
             form, "Conversation memory", self.context,
-            "Larger sizes remember more but use more graphics memory.",
+            "How much of the current chat it takes into account. Larger sizes use more "
+            "graphics memory.",
         )
         form.addSpacing(16)
         form.addWidget(self.thinking)
@@ -171,6 +183,10 @@ class SettingsPanel(QFrame):
         self.pages.setFixedWidth(PANEL_WIDTH - 1)
         self.pages.addWidget(content)
         self.pages.addWidget(self.editor)
+        self.memory_page = MemoryPage()
+        self.memory_page.closed.connect(self._leave_memories)
+        self.memory_page.deleted.connect(self.memories_deleted)
+        self.pages.addWidget(self.memory_page)
         outer.addWidget(self.pages, alignment=Qt.AlignmentFlag.AlignLeft)
 
         self._slide = QPropertyAnimation(self, b"maximumWidth", self)
@@ -251,6 +267,22 @@ class SettingsPanel(QFrame):
     def set_taught(self, taught: bool) -> None:
         self.teach_button.setText("Teach it again" if taught else "Teach A.R.C. my “Arc”")
         self.forget_button.setVisible(taught)
+
+    # Memories
+
+    def set_memories(self, memories: list[Memory]) -> None:
+        self.memory_button.setText(f"See and delete ({len(memories)})" if memories else "Nothing yet")
+        self.memory_button.setEnabled(bool(memories) or self.pages.currentIndex() == 2)
+        self.memory_page.set_memories(memories)
+
+    def _show_memories(self) -> None:
+        self.memory_page.open()
+        self.pages.setCurrentIndex(2)
+
+    def _leave_memories(self) -> None:
+        self.pages.setCurrentIndex(0)
+        self.memory_button.setEnabled(bool(self.memory_page.rows))
+        self.memory_button.setFocus()
 
     # Routines
 
