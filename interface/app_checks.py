@@ -33,10 +33,11 @@ class AppChecks(QWidget):
             box.deleteLater()
         self.boxes = {}
         for program in sorted({*chosen, *programs}, key=lambda p: app_label(p).casefold()):
-            box = QCheckBox()
+            box = QCheckBox(self)
+            box.ensurePolished()  # so the name is measured in the font it is shown in
             # Shortened, so that a long name never makes the panel wider.
             name = box.fontMetrics().elidedText(
-                app_label(program), Qt.TextElideMode.ElideRight, 220
+                app_label(program), Qt.TextElideMode.ElideRight, 200
             )
             box.setText(name.replace("&", "&&"))
             box.setToolTip(program)
