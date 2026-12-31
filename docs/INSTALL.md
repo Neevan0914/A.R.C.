@@ -17,6 +17,18 @@ This model suits a graphics card with 8 GB of memory. You can choose any other i
 
 ## 2. Download A.R.C.
 
+### As one file
+
+`ARC.exe` holds the whole app, so you don't need Python for it. Put it anywhere and double-click it. You still need Ollama and the AI model from step 1.
+
+To get it, sign in to GitHub, open the newest successful run on the [Tests page](https://github.com/Neevan0914/A.R.C./actions/workflows/tests.yml) and download **ARC** under Artifacts. Unzip it, and skip to step 4.
+
+Windows may say "Windows protected your PC", because the file isn't signed with a paid certificate. If you downloaded it from the page above, choose **More info > Run anyway**.
+
+It takes a few seconds to open, because it unpacks itself each time. To update, replace the file.
+
+### As a folder
+
 Paste this into PowerShell:
 
 ```powershell
@@ -77,7 +89,7 @@ To remove the AI model too, run `ollama rm qwen3.5:4b`.
 | "A.R.C. could not be set up" | Read the message above it. If Python is missing, install it and try again. |
 | `No module named 'PySide6'` | Start A.R.C. with **Start ARC**, not with `py main.py`. |
 | "The microphone could not be opened" | Connect a microphone. In Windows Settings, open Privacy & security > Microphone, and let desktop apps use it. |
-| A.R.C. doesn't react to "Arc" | Speak right after "Arc", in one go: "Arc, open Spotify". Check that the ring moves when you talk. If it doesn't, Windows is using another microphone: choose yours in Settings > System > Sound. |
+| A.R.C. doesn't react to "Arc" | Press the microphone first: it then also accepts words that sound like "Arc". Speak right after "Arc", in one go: "Arc, open Spotify". Check that the ring moves when you talk. If it doesn't, Windows is using another microphone: choose yours in Settings > System > Sound. |
 | A.R.C. hears itself | Use headphones, or lower the volume. |
 | Nothing opens | Run the two lines below and read the message they show. |
 

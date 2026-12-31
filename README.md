@@ -64,6 +64,13 @@ cd $HOME\ARC
 .venv\Scripts\python -m pytest
 ```
 
+To build the single-file version, `dist\ARC.exe`:
+
+```powershell
+.venv\Scripts\python -m pip install pyinstaller pillow
+.venv\Scripts\python tools/build_exe.py
+```
+
 ## Credits
 
 Speech recognition: [Parakeet TDT 0.6B v2](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v2) by NVIDIA (CC BY 4.0). Voice: [Supertonic 3](https://huggingface.co/Supertone/supertonic-3) by Supertone (OpenRAIL). Speech detection: [Silero VAD](https://github.com/snakers4/silero-vad). All run through [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx).

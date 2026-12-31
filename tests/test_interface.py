@@ -6,6 +6,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtTest import QTest
 
 from computer.system_info import SystemMonitor, SystemSnapshot
+from conftest import chat_in
 from config.settings import Settings
 from interface.status_ring import AIState
 from ui_helpers import send, shown, wait_for
@@ -71,7 +72,7 @@ def test_new_chat_during_a_reply_forgets_everything(app, window, ollama):
     send(window, "hello")
     wait_for(app, lambda: window.ring.state is AIState.READY)
     assert shown(window) == [("user", "hello"), ("assistant", "fresh")]
-    assert [m["content"] for m in ollama.requests[-1]["messages"][1:]] == ["hello"]
+    assert chat_in(ollama.requests[-1]["messages"]) == ["hello"]
 
 
 def test_offline_then_recovers(app, window, ollama):
@@ -205,7 +206,7 @@ def test_new_message_waits_for_a_slow_stop(app, window, ollama, monkeypatch):
     ollama.reply, ollama.delay = ["fresh"], 0
     send(window, "hello")
     wait_for(app, lambda: window.ring.state is AIState.READY)
-    assert [m["content"] for m in ollama.requests[-1]["messages"][1:]] == ["hello"]
+    assert chat_in(ollama.requests[-1]["messages"]) == ["hello"]
 
 
 def test_window_size_is_remembered(app, window, tools, voice):

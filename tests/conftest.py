@@ -99,6 +99,17 @@ class FakeOllama:
         self.server.server_close()
 
 
+def chat_in(messages: list[dict]) -> list[str]:
+    """What was said in the real conversation, without the instructions and examples."""
+    from core.assistant import examples
+
+    for can_act in (True, False):
+        shown = examples(can_act)
+        if messages[1:1 + len(shown)] == shown:
+            return [m["content"] for m in messages[1 + len(shown):]]
+    raise AssertionError("The examples are missing")
+
+
 class FakeDesktop:
     """Records window and media actions instead of doing them."""
 
